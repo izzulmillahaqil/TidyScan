@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TidyScan Mobile — Kamera HP</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --tidy: #10b981;
+      --messy: #ef4444;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg); color: var(--text);
+      padding: 18px 14px 40px; min-height: 100vh;
+    }
+    .wrap { max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+    }
+    h1 { font-size: 1.25rem; font-weight: 800; }
+    .status {
+      margin-top: 8px; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
+      border-radius: 999px; font-size: 0.8rem; font-weight: 600;
+      background: rgba(16,185,129,0.16); color: #6ee7b7;
+    }
+    .btn {
+      width: 100%; padding: 15px 16px; border-radius: 12px; border: none;
+      font-family: inherit; font-size: 1rem; font-weight: 700; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+    }
+    .btn-cam { background: linear-gradient(135deg, #0284c7, #6366f1); color: #fff; }
+    .btn-gal { background: #334155; color: #f8fafc; margin-top: 10px; font-size: 0.92rem; padding: 12px; }
+    #preview {
+      width: 100%; max-height: 260px; object-fit: contain; border-radius: 12px;
+      margin-top: 12px; display: none; background: #020617; border: 1px solid var(--border);
+    }
+    .result {
+      text-align: center; padding: 20px 14px; border-radius: 14px; border: 2px solid var(--border);
+      background: #0f172a; display: none;
+    }
+    .result.rapi { border-color: var(--tidy); background: rgba(16,185,129,0.15); }
+    .result.berantakan { border-color: var(--messy); background: rgba(239,68,68,0.18); }
+    .res-title { font-size: 1.7rem; font-weight: 800; }
+    .res-sub { font-size: 0.9rem; color: #cbd5e1; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>📱 TidyScan — Kamera HP</h1>
+      <div class="status" id="connStatus">⏳ Menghubungkan ke Laptop...</div>
+    </div>
+
+    <div class="card">
+      <input type="file" id="camInput" accept="image/*" capture="environment" hidden />
+      <input type="file" id="galInput" accept="image/*" hidden />
+
+      <button class="btn btn-cam" onclick="document.getElementById('camInput').click()">
+        📸 Buka Kamera HP &amp; Deteksi
+      </button>
+      <button class="btn btn-gal" onclick="document.getElementById('galInput').click()">
+        🖼️ Pilih Gambar dari Galeri HP
+      </button>
+
+      <img id="preview" alt="Preview foto HP" />
+      <div id="sendMsg" style="margin-top: 10px; font-size: 0.85rem; color: var(--muted); text-align: center;"></div>
+    </div>
+
+    <div id="resultBox" class="result">
+      <div class="res-title" id="resTitle">-</div>
+      <div class="res-sub" id="resSub">-</div>
+      <div style="margin-top: 8px; font-size: 0.82rem; color: #6ee7b7;">✅ Hasil otomatis dikirim ke layar Laptop</div>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const ROOM_ID = params.get('room') || 'default';
+    let ws = null;
+
+    function connectWS() {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      ws = new WebSocket(`${proto}://${location.host}/ws/room/${ROOM_ID}?role=mobile`);
+      ws.onopen = () => {
+        document.getElementById('connStatus').innerText = '🟢 Terhubung ke Laptop';
+      };
+      ws.onclose = () => {
+        document.getElementById('connStatus').innerText = '🟡 Menghubungkan ulang...';
+        setTimeout(connectWS, 2500);
+      };
+    }
+
+    function compressAndSend(file) {
+      if (!file) return;
+      const msgEl = document.getElementById('sendMsg');
+      msgEl.innerText = '⏳ Mengirim & menganalisis foto...';
+
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = async () => {
+          const maxDim = 768;
+          let w = img.width, h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
+            else { w = Math.round(w * maxDim / h); h = maxDim; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+
+          const prev = document.getElementById('preview');
+          prev.src = dataUrl;
+          prev.style.display = 'block';
+
+          try {
+            const res = await fetch('/api/predict', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                filename: file.name || 'hp_camera.jpg',
+                image_base64: dataUrl.split(',')[1],
+                room_id: ROOM_ID,
+                source: 'mobile'
+              })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || 'Gagal memprediksi');
+
+            const box = document.getElementById('resultBox');
+            const isMessy = data.label_code === 1;
+            box.style.display = 'block';
+            box.className = 'result ' + (isMessy ? 'berantakan' : 'rapi');
+            document.getElementById('resTitle').innerText = isMessy ? '🚨 BERANTAKAN' : '✨ RAPI';
+            document.getElementById('resSub').innerText = `Model: ${data.model_used} • Confidence: ${data.confidence.toFixed(2)}%`;
+            msgEl.innerText = '✅ Selesai! Layar laptop telah diperbarui.';
+          } catch (err) {
+            msgEl.innerText = '❌ Error: ' + err.message;
+          }
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    document.getElementById('camInput').addEventListener('change', e => compressAndSend(e.target.files[0]));
+    document.getElementById('galInput').addEventListener('change', e => compressAndSend(e.target.files[0]));
+
+    connectWS();
+  </script>
+</body>
+</html>

@@ -33,13 +33,10 @@ classification citra/
 
 1. **9 Momen Warna Kanal RGB** (`mean_r/g/b`, `std_r/g/b`, `skew_r/g/b`)
 2. **5 Fitur Tekstur Spasial GLCM Haralick** pada grayscale 8-bit (`glcm_energy`, `glcm_entropy`, `glcm_contrast`, `glcm_correlation`, `glcm_homogeneity`)
-3. **Benchmark 6 Algoritma Klasifikasi** (Split 80:20 Stratified, `StandardScaler`, 5-Fold Cross-Validation):
-   - **SVM (RBF Kernel)** — Model Terbaik (`Test Accuracy: 82.50%`, `ROC-AUC: 0.905`)
-   - Logistic Regression (`82.50%`, `AUC: 0.870`)
-   - Random Forest 100 Trees (`80.00%`, `AUC: 0.900`)
-   - Decision Tree (`77.50%`, `AUC: 0.775`)
-   - K-Nearest Neighbors (`72.50%`, `AUC: 0.812`)
-   - Gaussian Naive Bayes (`62.50%`, `AUC: 0.848`)
+3. **Model Terbaik pada Web**: **SVM (RBF Kernel)** (`Test Accuracy: 82.50%`, `ROC-AUC: 0.905`).
+4. **Dukungan Kamera Laptop & Kamera HP**:
+   - **Kamera HP Wireless**: Klik tombol **📱 Kamera HP** di web laptop untuk mendapatkan QR Code & link `/mobile`. Foto yang diambil di browser HP otomatis terkirim real-time ke layar laptop melalui WebSocket pada port yang sama (`8000`).
+   - **Kamera Virtual / USB (DroidCam / Iriun)**: Pilih langsung device kamera HP dari dropdown **Device Kamera** pada tombol **🎥 Kamera**.
 
 ---
 
