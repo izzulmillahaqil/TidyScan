@@ -1,0 +1,12 @@
+services:
+  tidyscan:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tidyscan-classifier:latest
+    container_name: tidyscan-app
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000

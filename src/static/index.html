@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TidyScan — Klasifikasi Citra Kerapian Ruangan</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --tidy: #10b981;
+      --messy: #ef4444;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    .container { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 16px; margin-bottom: 24px; padding-bottom: 20px; border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .logo {
+      width: 48px; height: 48px; border-radius: 14px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center; font-size: 24px; box-shadow: 0 8px 24px rgba(56,189,248,0.28);
+    }
+    h1 {
+      font-size: 1.65rem; font-weight: 800; letter-spacing: -0.02em;
+      background: linear-gradient(90deg, #f8fafc, #7dd3fc); -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .subtitle { color: var(--muted); font-size: 0.9rem; }
+    .pill-status {
+      display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px;
+      border-radius: 999px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16,185,129,0.4);
+      color: #6ee7b7; font-size: 0.85rem; font-weight: 600;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tidy); box-shadow: 0 0 8px var(--tidy); }
+
+    .tabs {
+      display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px;
+    }
+    .tab-btn {
+      background: var(--surface); color: var(--muted); border: 1px solid var(--border);
+      padding: 10px 18px; border-radius: 10px; font-weight: 600; font-size: 0.92rem;
+      cursor: pointer; transition: all 0.2s ease;
+    }
+    .tab-btn:hover { border-color: var(--accent); color: var(--text); }
+    .tab-btn.active {
+      background: linear-gradient(135deg, rgba(56,189,248,0.22), rgba(129,140,248,0.22));
+      border-color: var(--accent); color: var(--text);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+    @media (max-width: 880px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: rgba(30, 41, 59, 0.78); backdrop-filter: blur(8px);
+      border: 1px solid var(--border); border-radius: 16px; padding: 22px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.25);
+    }
+    .card h2 { font-size: 1.1rem; font-weight: 700; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+
+    .dropzone {
+      border: 2px dashed #475569; border-radius: 14px; padding: 28px 16px;
+      text-align: center; cursor: pointer; transition: all 0.2s; background: rgba(15, 23, 42, 0.55);
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent); background: rgba(56, 189, 248, 0.08);
+    }
+    .preview-wrap {
+      margin-top: 16px; display: none; flex-direction: column; align-items: center; gap: 10px;
+    }
+    .preview-wrap img, #webcamVideo {
+      max-width: 100%; max-height: 270px; border-radius: 12px; border: 1px solid var(--border);
+      object-fit: contain; background: #020617;
+    }
+
+    .controls-row {
+      display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; align-items: center;
+    }
+    select, button.btn {
+      padding: 10px 16px; border-radius: 10px; font-family: inherit; font-size: 0.92rem; font-weight: 600;
+    }
+    select {
+      flex: 1; min-width: 200px; background: #0f172a; color: var(--text); border: 1px solid var(--border);
+    }
+    button.btn {
+      border: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      transition: transform 0.12s ease, opacity 0.2s;
+    }
+    button.btn:active { transform: scale(0.98); }
+    button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: linear-gradient(135deg, #0284c7, #6366f1); color: #fff; }
+    .btn-secondary { background: #334155; color: #f8fafc; }
+
+    .result-banner {
+      border-radius: 14px; padding: 24px 18px; text-align: center; border: 2px solid var(--border);
+      background: rgba(15, 23, 42, 0.65); transition: all 0.25s;
+    }
+    .result-banner.rapi {
+      border-color: var(--tidy); background: linear-gradient(135deg, rgba(16,185,129,0.2), rgba(6,95,70,0.3));
+    }
+    .result-banner.berantakan {
+      border-color: var(--messy); background: linear-gradient(135deg, rgba(239,68,68,0.22), rgba(153,27,27,0.35));
+    }
+    .result-label { font-size: 2rem; font-weight: 800; letter-spacing: 0.02em; }
+    .result-sub { color: #cbd5e1; font-size: 0.95rem; margin-top: 4px; }
+    .conf-bar-bg {
+      height: 10px; background: #0f172a; border-radius: 999px; overflow: hidden; margin-top: 14px;
+    }
+    .conf-bar-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.35s ease; }
+
+    .mini-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; margin-top: 16px;
+    }
+    .stat-box {
+      background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 12px; text-align: center;
+    }
+    .stat-val { font-family: 'JetBrains Mono', monospace; font-size: 1.15rem; font-weight: 700; color: var(--accent); }
+    .stat-lbl { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; margin-top: 10px; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    td.mono { font-family: 'JetBrains Mono', monospace; }
+
+    .badge {
+      display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 700;
+    }
+    .badge-rapi { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+    .badge-berantakan { background: rgba(239,68,68,0.2); color: #fca5a5; }
+    .badge-best { background: rgba(56,189,248,0.2); color: #7dd3fc; margin-left: 6px; }
+
+    .gallery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 18px; margin-top: 18px; }
+    .img-card { background: #0f172a; border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .img-card h3 { font-size: 0.94rem; margin-bottom: 10px; color: #e2e8f0; }
+    .img-card img { width: 100%; border-radius: 8px; display: block; background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">🧹</div>
+        <div>
+          <h1>TidyScan — Klasifikasi Kerapian Ruangan</h1>
+          <div class="subtitle">14 Fitur Citra Digital (9 Momen Warna RGB + 5 Tekstur GLCM Haralick) &bull; Benchmark 6 Model ML</div>
+        </div>
+      </div>
+      <div class="pill-status" id="serverStatus">
+        <span class="dot"></span>
+        <span id="statusText">Memuat model...</span>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('scanner', this)">📷 Scanner Citra</button>
+      <button class="tab-btn" onclick="switchTab('benchmark', this)">🧠 Benchmark 6 Model</button>
+      <button class="tab-btn" onclick="switchTab('eda', this)">📊 Eksplorasi Dataset &amp; Fitur</button>
+    </div>
+
+    <!-- TAB 1: SCANNER -->
+    <div id="tab-scanner" class="tab-panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>1. Unggah / Ambil Citra Ruangan</h2>
+          <div class="dropzone" id="dropzone" onclick="document.getElementById('fileInput').click()">
+            <div style="font-size: 2rem; margin-bottom: 6px;">🖼️</div>
+            <div style="font-weight: 600;">Klik atau seret gambar ke sini</div>
+            <div style="font-size: 0.82rem; color: var(--muted); margin-top: 4px;">Mendukung JPG, PNG, BMP, TIFF, WEBP, HEIC (di-resize ke 256&times;256 px)</div>
+            <input type="file" id="fileInput" accept="image/*,.heic" hidden />
+          </div>
+
+          <div class="preview-wrap" id="previewWrap">
+            <img id="previewImg" alt="Pratinjau citra" />
+            <div id="fileNameLabel" style="font-size: 0.82rem; color: var(--muted);"></div>
+          </div>
+
+          <div id="webcamBox" style="display: none; margin-top: 14px; text-align: center;">
+            <video id="webcamVideo" autoplay playsinline></video>
+            <div style="margin-top: 8px; display: flex; gap: 8px; justify-content: center;">
+              <button class="btn btn-primary" onclick="captureWebcam()">📸 Ambil Foto &amp; Scan</button>
+              <button class="btn btn-secondary" onclick="stopWebcam()">Tutup Kamera</button>
+            </div>
+          </div>
+
+          <div class="controls-row">
+            <select id="modelSelect" title="Pilih Model Klasifikasi"></select>
+            <button class="btn btn-secondary" onclick="toggleWebcam()">🎥 Kamera</button>
+            <button class="btn btn-primary" id="btnScan" onclick="runPredict()" disabled>⚡ Klasifikasikan</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>2. Hasil Klasifikasi &amp; Konsensus Model</h2>
+          <div id="resultBanner" class="result-banner">
+            <div class="result-label" id="resLabel">⏳ MENUNGGU CITRA</div>
+            <div class="result-sub" id="resSub">Unggah gambar ruangan di sebelah kiri untuk memulai analisis</div>
+            <div class="conf-bar-bg"><div id="confFill" class="conf-bar-fill"></div></div>
+          </div>
+
+          <div class="mini-grid" id="summaryGrid" style="display: none;">
+            <div class="stat-box"><div class="stat-val" id="valConf">-</div><div class="stat-lbl">Confidence</div></div>
+            <div class="stat-box"><div class="stat-val" id="valVotes">-</div><div class="stat-lbl">Konsensus 6 Model</div></div>
+            <div class="stat-box"><div class="stat-val" id="valEnergy">-</div><div class="stat-lbl">GLCM Energy</div></div>
+            <div class="stat-box"><div class="stat-val" id="valEntropy">-</div><div class="stat-lbl">GLCM Entropy</div></div>
+          </div>
+
+          <div id="votesContainer" style="margin-top: 16px; display: none;">
+            <h3 style="font-size: 0.92rem; color: var(--muted); margin-bottom: 6px;">Perbandingan Prediksi 6 Model</h3>
+            <table>
+              <thead>
+                <tr><th>Algoritma</th><th>Prediksi</th><th>Confidence</th></tr>
+              </thead>
+              <tbody id="votesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="featuresCard" style="margin-top: 22px; display: none;">
+        <h2>3. Rincian 14 Fitur Citra Digital Hasil Ekstraksi</h2>
+        <div class="mini-grid" id="featuresGrid"></div>
+      </div>
+    </div>
+
+    <!-- TAB 2: BENCHMARK -->
+    <div id="tab-benchmark" class="tab-panel">
+      <div class="card">
+        <h2>🏆 Performa Model Terbaik (<span id="bestModelTitle">-</span>)</h2>
+        <div class="mini-grid" id="bestMetricsGrid"></div>
+      </div>
+
+      <div class="card" style="margin-top: 20px; overflow-x: auto;">
+        <h2>📋 Tabel Komparasi Benchmark 6 Model (Split 80:20 &amp; 5-Fold CV)</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Model Klasifikasi</th>
+              <th>Train Acc</th>
+              <th>Test Acc</th>
+              <th>5-Fold CV</th>
+              <th>Precision</th>
+              <th>Recall</th>
+              <th>F1-Score</th>
+              <th>ROC-AUC</th>
+            </tr>
+          </thead>
+          <tbody id="benchmarkBody"></tbody>
+        </table>
+      </div>
+
+      <div class="gallery-grid">
+        <div class="img-card">
+          <h3>Confusion Matrix (Data Uji N = 40)</h3>
+          <img src="/images/eval_confusion_matrices.png" alt="Confusion Matrix" />
+        </div>
+        <div class="img-card">
+          <h3>Kurva ROC &amp; Skor AUC</h3>
+          <img src="/images/eval_roc_curves.png" alt="ROC Curve" />
+        </div>
+        <div class="img-card">
+          <h3>Peringkat Feature Importance (Random Forest)</h3>
+          <img src="/images/eval_feature_importance.png" alt="Feature Importance" />
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: EDA -->
+    <div id="tab-eda" class="tab-panel">
+      <div class="card">
+        <h2>📐 Ringkasan Dataset &amp; Perbandingan Rata-rata 14 Fitur</h2>
+        <div class="mini-grid" id="datasetMetricsGrid"></div>
+        <div style="overflow-x: auto; margin-top: 16px;">
+          <table>
+            <thead>
+              <tr><th>Nama Fitur</th><th>Rata-rata Rapi (0)</th><th>Rata-rata Berantakan (1)</th><th>Selisih (Berantakan - Rapi)</th></tr>
+            </thead>
+            <tbody id="featureCompBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="gallery-grid">
+        <div class="img-card">
+          <h3>Sampel Citra Dataset (Berantakan vs Rapi)</h3>
+          <img src="/images/sample_dataset.png" alt="Sample Dataset" />
+        </div>
+        <div class="img-card">
+          <h3>Dekomposisi Kanal RGB &amp; Grayscale 8-Bit</h3>
+          <img src="/images/rgb_grayscale_decomposition.png" alt="RGB Decomposition" />
+        </div>
+        <div class="img-card">
+          <h3>Boxplot 8 Fitur Kunci</h3>
+          <img src="/images/eda_boxplot_key_features.png" alt="Boxplot" />
+        </div>
+        <div class="img-card">
+          <h3>Matriks Korelasi Pearson (14 Fitur)</h3>
+          <img src="/images/eda_korelasi_fitur.png" alt="Correlation Matrix" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentFile = null;
+    let webcamStream = null;
+
+    function switchTab(name, btn) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+
+    dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      if (e.dataTransfer.files.length) handleSelectedFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener('change', e => {
+      if (e.target.files.length) handleSelectedFile(e.target.files[0]);
+    });
+
+    function handleSelectedFile(file) {
+      currentFile = file;
+      document.getElementById('btnScan').disabled = false;
+      document.getElementById('fileNameLabel').innerText = `${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+      const wrap = document.getElementById('previewWrap');
+      wrap.style.display = 'flex';
+      const reader = new FileReader();
+      reader.onload = ev => { document.getElementById('previewImg').src = ev.target.result; };
+      reader.readAsDataURL(file);
+    }
+
+    async function toggleWebcam() {
+      const box = document.getElementById('webcamBox');
+      if (webcamStream) { stopWebcam(); return; }
+      try {
+        webcamStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        document.getElementById('webcamVideo').srcObject = webcamStream;
+        box.style.display = 'block';
+      } catch (err) {
+        alert('Kamera tidak tersedia atau izin ditolak: ' + err.message);
+      }
+    }
+
+    function stopWebcam() {
+      if (webcamStream) {
+        webcamStream.getTracks().forEach(t => t.stop());
+        webcamStream = null;
+      }
+      document.getElementById('webcamBox').style.display = 'none';
+    }
+
+    function captureWebcam() {
+      const video = document.getElementById('webcamVideo');
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 480;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(blob => {
+        const file = new File([blob], 'webcam_capture.jpg', { type: 'image/jpeg' });
+        handleSelectedFile(file);
+        stopWebcam();
+        runPredict();
+      }, 'image/jpeg', 0.92);
+    }
+
+    async function runPredict() {
+      if (!currentFile) return;
+      const btn = document.getElementById('btnScan');
+      btn.disabled = true;
+      btn.innerText = '⏳ Memproses...';
+
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const base64Data = reader.result.split(',')[1] || reader.result;
+          const res = await fetch('/api/predict', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              filename: currentFile.name,
+              image_base64: base64Data,
+              model_name: document.getElementById('modelSelect').value
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || 'Gagal memprediksi');
+
+          const banner = document.getElementById('resultBanner');
+          const isMessy = data.label_code === 1;
+          banner.className = 'result-banner ' + (isMessy ? 'berantakan' : 'rapi');
+          document.getElementById('resLabel').innerText = isMessy ? '🚨 BERANTAKAN' : '✨ RAPI';
+          document.getElementById('resSub').innerText = `Model: ${data.model_used} • Confidence: ${data.confidence.toFixed(2)}%`;
+
+          const fill = document.getElementById('confFill');
+          fill.style.width = `${data.confidence}%`;
+          fill.style.background = isMessy ? 'var(--messy)' : 'var(--tidy)';
+
+          document.getElementById('summaryGrid').style.display = 'grid';
+          document.getElementById('valConf').innerText = `${data.confidence.toFixed(1)}%`;
+          const majority = isMessy ? data.consensus.berantakan_votes : data.consensus.rapi_votes;
+          document.getElementById('valVotes').innerText = `${majority}/${data.consensus.total_models} Model`;
+          document.getElementById('valEnergy').innerText = data.features.glcm_energy.toFixed(4);
+          document.getElementById('valEntropy').innerText = data.features.glcm_entropy.toFixed(3);
+
+          document.getElementById('votesContainer').style.display = 'block';
+          const votesBody = document.getElementById('votesBody');
+          votesBody.innerHTML = data.all_models.map(m => `
+            <tr>
+              <td>${m.model_name}${m.is_best ? '<span class="badge badge-best">Terbaik</span>' : ''}</td>
+              <td><span class="badge ${m.label_code === 1 ? 'badge-berantakan' : 'badge-rapi'}">${m.label}</span></td>
+              <td class="mono">${m.confidence.toFixed(2)}%</td>
+            </tr>
+          `).join('');
+
+          document.getElementById('featuresCard').style.display = 'block';
+          document.getElementById('featuresGrid').innerHTML = Object.entries(data.features).map(([k, v]) => `
+            <div class="stat-box">
+              <div class="stat-val">${Number(v).toFixed(4)}</div>
+              <div class="stat-lbl">${k}</div>
+            </div>
+          `).join('');
+        } catch (err) {
+          alert(err.message);
+        } finally {
+          btn.disabled = false;
+          btn.innerText = '⚡ Klasifikasikan';
+        }
+      };
+      reader.readAsDataURL(currentFile);
+    }
+
+    async function initApp() {
+      try {
+        const [metaRes, dataRes] = await Promise.all([fetch('/api/metadata'), fetch('/api/dataset')]);
+        const meta = await metaRes.json();
+        const ds = await dataRes.json();
+
+        document.getElementById('statusText').innerText = `Aktif • ${meta.model_name} (${meta.test_accuracy}%)`;
+        document.getElementById('bestModelTitle').innerText = meta.model_name;
+
+        const sel = document.getElementById('modelSelect');
+        sel.innerHTML = meta.benchmark.map(m =>
+          `<option value="${m.model_name}" ${m.model_name === meta.model_name ? 'selected' : ''}>${m.model_name} (${m.test_accuracy}%)</option>`
+        ).join('');
+
+        document.getElementById('bestMetricsGrid').innerHTML = [
+          ['Test Accuracy', `${meta.test_accuracy}%`],
+          ['5-Fold CV Mean', `${meta.cv_5fold_mean}%`],
+          ['Precision', `${meta.precision}%`],
+          ['Recall', `${meta.recall}%`],
+          ['F1-Score', `${meta.f1_score}%`],
+          ['ROC-AUC', meta.roc_auc.toFixed(3)],
+        ].map(([lbl, val]) => `<div class="stat-box"><div class="stat-val">${val}</div><div class="stat-lbl">${lbl}</div></div>`).join('');
+
+        document.getElementById('benchmarkBody').innerHTML = meta.benchmark.map((m, i) => `
+          <tr>
+            <td><strong>${m.model_name}</strong>${i === 0 ? '<span class="badge badge-best">Terbaik</span>' : ''}</td>
+            <td class="mono">${m.train_accuracy.toFixed(2)}%</td>
+            <td class="mono"><strong>${m.test_accuracy.toFixed(2)}%</strong></td>
+            <td class="mono">${m.cv_5fold_mean.toFixed(2)}% &plusmn; ${m.cv_5fold_std.toFixed(2)}%</td>
+            <td class="mono">${m.precision.toFixed(2)}%</td>
+            <td class="mono">${m.recall.toFixed(2)}%</td>
+            <td class="mono">${m.f1_score.toFixed(2)}%</td>
+            <td class="mono">${m.roc_auc.toFixed(3)}</td>
+          </tr>
+        `).join('');
+
+        document.getElementById('datasetMetricsGrid').innerHTML = [
+          ['Total Citra', `${ds.total_rows} Citra`],
+          ['Kelas Rapi (0)', `${ds.class_counts['Rapi'] || 100} Citra`],
+          ['Kelas Berantakan (1)', `${ds.class_counts['Berantakan'] || 100} Citra`],
+          ['Jumlah Fitur Inti', '14 Fitur (9 RGB + 5 GLCM)'],
+        ].map(([lbl, val]) => `<div class="stat-box"><div class="stat-val">${val}</div><div class="stat-lbl">${lbl}</div></div>`).join('');
+
+        document.getElementById('featureCompBody').innerHTML = ds.feature_comparison.map(row => `
+          <tr>
+            <td><strong>${row.feature}</strong></td>
+            <td class="mono">${row.rapi_mean.toFixed(4)}</td>
+            <td class="mono">${row.berantakan_mean.toFixed(4)}</td>
+            <td class="mono" style="color: ${row.diff >= 0 ? '#fca5a5' : '#6ee7b7'}">${row.diff >= 0 ? '+' : ''}${row.diff.toFixed(4)}</td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        document.getElementById('statusText').innerText = 'Gagal memuat metadata';
+      }
+    }
+
+    initApp();
+  </script>
+</body>
+</html>

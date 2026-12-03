@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.git/
+.gitignore
+.venv/
+venv/
+.ipynb_checkpoints/
+*.ipynb
+.vscode/
+.DS_Store
+Thumbs.db
