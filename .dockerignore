@@ -6,6 +6,12 @@ __pycache__/
 venv/
 .ipynb_checkpoints/
 *.ipynb
+*.zip
+data/raw/
+data/yolo_dataset/
+data/yolo_runs/
+data/yolo_config/
+yolov8n-cls.pt
 .vscode/
 .DS_Store
 Thumbs.db

@@ -1,175 +1,216 @@
-"""Pipeline pelatihan dan benchmarking 6 model klasifikasi citra kerapian ruangan."""
+"""Pipeline pelatihan & evaluasi model YOLOv8n-cls untuk klasifikasi kerapian ruangan."""
 
+import io
 import json
 import os
-import sys
-import joblib
+import shutil
+import zipfile
+from pathlib import Path
+
 import numpy as np
-import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.linear_model import LogisticRegression
+from PIL import Image, ImageOps
 from sklearn.metrics import (
     accuracy_score,
-    auc,
     confusion_matrix,
     f1_score,
     precision_score,
     recall_score,
-    roc_curve,
+    roc_auc_score,
 )
-from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
-from sklearn.naive_bayes import GaussianNB
-from sklearn.neighbors import KNeighborsClassifier
-from sklearn.preprocessing import StandardScaler
-from sklearn.svm import SVC
-from sklearn.tree import DecisionTreeClassifier
+from sklearn.model_selection import train_test_split
+from ultralytics import YOLO
 
-# Pastikan import bekerja baik dari root maupun dari src/
-CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-ROOT_DIR = os.path.dirname(CURRENT_DIR)
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
+try:
+    from pillow_heif import register_heif_opener
 
-from src.feature_extractor import FEATURE_COLUMNS
+    register_heif_opener()
+except ImportError:
+    pass
 
 SEED = 42
-DATA_CSV = os.path.join(ROOT_DIR, "data", "hasil_ekstraksi_fitur_citra.csv")
-MODELS_DIR = os.path.join(ROOT_DIR, "data", "models")
+VALID_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".heic"}
+
+CURRENT_DIR = Path(__file__).resolve().parent
+ROOT_DIR = CURRENT_DIR.parent
+DATA_DIR = ROOT_DIR / "data"
+MODELS_DIR = DATA_DIR / "models"
+DATASET_DIR = DATA_DIR / "yolo_dataset"
+RUNS_DIR = DATA_DIR / "yolo_runs"
 
 
-def build_models() -> dict:
-    """Inisialisasi 6 model klasifikasi sesuai protokol eksperimen notebook."""
-    return {
-        "SVM (RBF Kernel)": SVC(kernel="rbf", C=5.0, probability=True, random_state=SEED),
-        "Random Forest (100 Trees)": RandomForestClassifier(
-            n_estimators=100, criterion="entropy", random_state=SEED
-        ),
-        "Logistic Regression": LogisticRegression(max_iter=1000, random_state=SEED),
-        "K-Nearest Neighbors (KNN)": KNeighborsClassifier(n_neighbors=5),
-        "Gaussian Naive Bayes": GaussianNB(),
-        "Decision Tree": DecisionTreeClassifier(criterion="entropy", random_state=SEED),
-    }
-
-
-def train_and_save(csv_path: str = DATA_CSV, models_dir: str = MODELS_DIR) -> dict:
-    """Melatih seluruh model, memilih model terbaik, dan menyimpan artifak."""
-    if not os.path.exists(csv_path):
-        raise FileNotFoundError(f"Dataset CSV tidak ditemukan di: {csv_path}")
-
-    os.makedirs(models_dir, exist_ok=True)
-    df = pd.read_csv(csv_path)
-
-    X = df[FEATURE_COLUMNS].values
-    y = df["label"].values  # 1 = Berantakan, 0 = Rapi
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.20, random_state=SEED, stratify=y
-    )
-
-    scaler = StandardScaler()
-    X_train_scaled = scaler.fit_transform(X_train)
-    X_test_scaled = scaler.transform(X_test)
-
-    cv_strategy = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
-    models = build_models()
-
-    trained_models = {}
-    benchmark_list = []
-
-    print("=" * 80)
-    print(f"{'MODEL':<28} | {'TRAIN':<8} | {'TEST':<8} | {'5-FOLD CV':<16} | {'AUC':<6}")
-    print("=" * 80)
-
-    for name, model in models.items():
-        model.fit(X_train_scaled, y_train)
-        y_pred_train = model.predict(X_train_scaled)
-        y_pred_test = model.predict(X_test_scaled)
-
-        acc_train = float(accuracy_score(y_train, y_pred_train) * 100)
-        acc_test = float(accuracy_score(y_test, y_pred_test) * 100)
-
-        cv_scores = cross_val_score(model, X_train_scaled, y_train, cv=cv_strategy, scoring="accuracy")
-        cv_mean = float(np.mean(cv_scores) * 100)
-        cv_std = float(np.std(cv_scores) * 100)
-
-        prec = float(precision_score(y_test, y_pred_test, pos_label=1) * 100)
-        rec = float(recall_score(y_test, y_pred_test, pos_label=1) * 100)
-        f1 = float(f1_score(y_test, y_pred_test, pos_label=1) * 100)
-
-        if hasattr(model, "predict_proba"):
-            y_prob = model.predict_proba(X_test_scaled)[:, 1]
-        else:
-            y_prob = model.decision_function(X_test_scaled)
-        fpr, tpr, _ = roc_curve(y_test, y_prob)
-        roc_auc = float(auc(fpr, tpr))
-        cm = confusion_matrix(y_test, y_pred_test).tolist()
-
-        trained_models[name] = model
-        benchmark_list.append(
-            {
-                "model_name": name,
-                "train_accuracy": round(acc_train, 2),
-                "test_accuracy": round(acc_test, 2),
-                "cv_5fold_mean": round(cv_mean, 2),
-                "cv_5fold_std": round(cv_std, 2),
-                "precision": round(prec, 2),
-                "recall": round(rec, 2),
-                "f1_score": round(f1, 2),
-                "roc_auc": round(roc_auc, 4),
-                "confusion_matrix": cm,
-            }
-        )
-        print(f"{name:<28} | {acc_train:6.2f}% | {acc_test:6.2f}% | {cv_mean:5.2f}% (±{cv_std:4.2f}%) | {roc_auc:.3f}")
-
-    print("=" * 80)
-
-    benchmark_sorted = sorted(
-        benchmark_list,
-        key=lambda r: (r["test_accuracy"], r["roc_auc"]),
-        reverse=True,
-    )
-    best_entry = benchmark_sorted[0]
-    best_name = best_entry["model_name"]
-    best_model = trained_models[best_name]
-
-    # Feature importance dari Random Forest
-    rf_model = trained_models["Random Forest (100 Trees)"]
-    feat_importance = [
-        {"feature": col, "importance": round(float(imp), 4)}
-        for col, imp in zip(FEATURE_COLUMNS, rf_model.feature_importances_)
+def _find_zip(filename: str) -> Path:
+    """Mencari berkas ZIP mentah di data/raw/ atau di folder induk (d:/PSD/)."""
+    candidates = [
+        DATA_DIR / "raw" / filename,
+        DATA_DIR / filename,
+        ROOT_DIR / filename,
+        ROOT_DIR.parent / filename,
     ]
-    feat_importance.sort(key=lambda x: x["importance"], reverse=True)
+    for path in candidates:
+        if path.exists():
+            return path
+    raise FileNotFoundError(
+        f"Berkas {filename} tidak ditemukan. Letakkan di data/raw/{filename} atau {ROOT_DIR.parent / filename}"
+    )
 
-    # Simpan artifak serialisasi
-    joblib.dump(best_model, os.path.join(models_dir, "best_image_classifier.pkl"))
-    joblib.dump(trained_models, os.path.join(models_dir, "all_models.pkl"))
-    joblib.dump(scaler, os.path.join(models_dir, "scaler_image.pkl"))
 
-    metadata = {
-        "model_name": best_name,
-        "test_accuracy": best_entry["test_accuracy"],
-        "cv_5fold_mean": best_entry["cv_5fold_mean"],
-        "precision": best_entry["precision"],
-        "recall": best_entry["recall"],
-        "f1_score": best_entry["f1_score"],
-        "roc_auc": best_entry["roc_auc"],
-        "feature_names": FEATURE_COLUMNS,
-        "classes": ["Rapi (0)", "Berantakan (1)"],
-        "dataset_summary": {
-            "total_samples": int(len(df)),
-            "train_samples": int(len(X_train)),
-            "test_samples": int(len(X_test)),
-            "class_counts": {str(k): int(v) for k, v in df["category"].value_counts().items()},
-        },
-        "benchmark": benchmark_sorted,
-        "feature_importance": feat_importance,
+def prepare_yolo_dataset() -> Path:
+    """Mengekstrak arsip ZIP ke struktur dataset klasifikasi YOLOv8 (train/val)."""
+    zip_berantakan = _find_zip("berantakan.zip")
+    zip_rapi = _find_zip("rapi.zip")
+
+    if DATASET_DIR.exists():
+        shutil.rmtree(DATASET_DIR)
+
+    for split in ("train", "val"):
+        for cls_name in ("rapi", "berantakan"):
+            (DATASET_DIR / split / cls_name).mkdir(parents=True, exist_ok=True)
+
+    all_items: list[tuple[Path, str, str]] = []
+    for zip_path, cls_name in ((zip_rapi, "rapi"), (zip_berantakan, "berantakan")):
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            names = [
+                f
+                for f in zf.namelist()
+                if not f.endswith("/")
+                and not f.startswith("__MACOSX")
+                and os.path.splitext(f)[1].lower() in VALID_EXT
+            ]
+            for fn in sorted(names):
+                all_items.append((zip_path, fn, cls_name))
+
+    labels = [item[2] for item in all_items]
+    train_items, val_items = train_test_split(
+        all_items, test_size=0.20, random_state=SEED, stratify=labels
+    )
+
+    def _export_split(items: list[tuple[Path, str, str]], split_name: str) -> int:
+        saved = 0
+        opened_zips: dict[Path, zipfile.ZipFile] = {}
+        try:
+            for idx, (zpath, internal_name, cls_name) in enumerate(items, start=1):
+                if zpath not in opened_zips:
+                    opened_zips[zpath] = zipfile.ZipFile(zpath, "r")
+                raw = opened_zips[zpath].read(internal_name)
+                try:
+                    img = Image.open(io.BytesIO(raw))
+                    img = ImageOps.exif_transpose(img).convert("RGB")
+                    out_file = DATASET_DIR / split_name / cls_name / f"{cls_name}_{idx:03d}.jpg"
+                    img.save(out_file, format="JPEG", quality=92)
+                    saved += 1
+                except Exception as exc:
+                    print(f"[WARN] Lewati {internal_name}: {exc}")
+        finally:
+            for zf in opened_zips.values():
+                zf.close()
+        return saved
+
+    n_train = _export_split(train_items, "train")
+    n_val = _export_split(val_items, "val")
+    print(f"Dataset YOLO siap: {n_train} citra train, {n_val} citra val di {DATASET_DIR}")
+    return DATASET_DIR
+
+
+def evaluate_yolo(model_path: Path, val_dir: Path) -> dict:
+    """Mengevaluasi model YOLOv8n-cls terbaik pada data validasi (20% split)."""
+    model = YOLO(str(model_path))
+    class_names = model.names  # dict {idx: 'berantakan' / 'rapi'}
+    # Cari indeks kelas 'berantakan' sebagai kelas positif (1)
+    berantakan_idx = next(k for k, v in class_names.items() if v.lower() == "berantakan")
+    rapi_idx = next(k for k, v in class_names.items() if v.lower() == "rapi")
+
+    y_true, y_pred, y_prob_pos = [], [], []
+    for cls_folder, true_label in (("rapi", 0), ("berantakan", 1)):
+        folder = val_dir / cls_folder
+        for img_path in sorted(folder.glob("*.jpg")):
+            res = model.predict(str(img_path), imgsz=224, verbose=False)[0]
+            probs = res.probs.data.cpu().numpy()
+            prob_berantakan = float(probs[berantakan_idx])
+            prob_rapi = float(probs[rapi_idx])
+            pred_label = 1 if prob_berantakan >= prob_rapi else 0
+
+            y_true.append(true_label)
+            y_pred.append(pred_label)
+            y_prob_pos.append(prob_berantakan)
+
+    acc = float(accuracy_score(y_true, y_pred) * 100.0)
+    prec = float(precision_score(y_true, y_pred, pos_label=1) * 100.0)
+    rec = float(recall_score(y_true, y_pred, pos_label=1) * 100.0)
+    f1 = float(f1_score(y_true, y_pred, pos_label=1) * 100.0)
+    roc_auc = float(roc_auc_score(y_true, y_prob_pos))
+    cm = confusion_matrix(y_true, y_pred).tolist()
+
+    return {
+        "val_samples": len(y_true),
+        "test_accuracy": round(acc, 2),
+        "precision": round(prec, 2),
+        "recall": round(rec, 2),
+        "f1_score": round(f1, 2),
+        "roc_auc": round(roc_auc, 4),
+        "confusion_matrix": cm,
     }
 
-    with open(os.path.join(models_dir, "model_metadata.json"), "w", encoding="utf-8") as f:
+
+def train_and_save() -> dict:
+    """Menyiapkan dataset, melatih YOLOv8n-cls, mengevaluasi, dan menyimpan bobot terbaik."""
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    dataset_dir = prepare_yolo_dataset()
+
+    os.environ.setdefault("YOLO_CONFIG_DIR", str(DATA_DIR / "yolo_config"))
+
+    pretrained_weights = ROOT_DIR / "yolov8n-cls.pt"
+    model = YOLO(str(pretrained_weights) if pretrained_weights.exists() else "yolov8n-cls.pt")
+
+    print("\n=== Memulai Pelatihan YOLOv8n-cls (20 Epochs, 224x224) ===")
+    model.train(
+        data=str(dataset_dir),
+        epochs=20,
+        imgsz=224,
+        batch=16,
+        seed=SEED,
+        device="cpu",
+        project=str(RUNS_DIR),
+        name="tidyscan_cls",
+        exist_ok=True,
+        workers=0,
+        verbose=True,
+    )
+
+    best_weights_src = RUNS_DIR / "tidyscan_cls" / "weights" / "best.pt"
+    if not best_weights_src.exists():
+        best_weights_src = RUNS_DIR / "tidyscan_cls" / "weights" / "last.pt"
+
+    target_weights = MODELS_DIR / "best_yolov8_cls.pt"
+    shutil.copy2(best_weights_src, target_weights)
+
+    metrics = evaluate_yolo(target_weights, dataset_dir / "val")
+    metadata = {
+        "model_name": "YOLOv8n-cls",
+        "architecture": "YOLOv8 Nano Classification (Transfer Learning)",
+        "input_size": "224x224",
+        "epochs": 20,
+        "test_accuracy": metrics["test_accuracy"],
+        "precision": metrics["precision"],
+        "recall": metrics["recall"],
+        "f1_score": metrics["f1_score"],
+        "roc_auc": metrics["roc_auc"],
+        "confusion_matrix": metrics["confusion_matrix"],
+        "classes": ["Rapi", "Berantakan"],
+        "weights_file": target_weights.name,
+    }
+
+    with open(MODELS_DIR / "model_metadata.json", "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=4)
 
-    print(f"\nModel terbaik: {best_name} (Test Acc: {best_entry['test_accuracy']:.2f}%, AUC: {best_entry['roc_auc']:.3f})")
-    print(f"Artifak tersimpan di: {models_dir}")
+    print("\n" + "=" * 60)
+    print(f"Model Terbaik    : YOLOv8n-cls -> {target_weights}")
+    print(f"Test Accuracy    : {metrics['test_accuracy']:.2f}% ({metrics['val_samples']} citra uji)")
+    print(f"Precision        : {metrics['precision']:.2f}%")
+    print(f"Recall           : {metrics['recall']:.2f}%")
+    print(f"F1-Score         : {metrics['f1_score']:.2f}%")
+    print(f"ROC-AUC          : {metrics['roc_auc']:.4f}")
+    print(f"Confusion Matrix : {metrics['confusion_matrix']}")
+    print("=" * 60)
     return metadata
 
 

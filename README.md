@@ -1,6 +1,6 @@
-# 🧹 TidyScan — Klasifikasi Citra Kerapian Ruangan (Rapi vs Berantakan)
+# 🧹 TidyScan — Klasifikasi Citra Kerapian Ruangan (YOLOv8n-cls)
 
-Proyek **Proyek Sains Data (PSD)** untuk mengklasifikasikan kondisi kerapian ruangan (**Rapi** vs **Berantakan**) berbasis **14 Fitur Citra Digital** menggunakan **FastAPI** dan **Docker** (1 port terbuka: `8000`).
+Proyek **Proyek Sains Data (PSD)** untuk mengklasifikasikan kondisi kerapian ruangan (**Rapi** vs **Berantakan**) berbasis **YOLOv8n-cls** dengan antarmuka **FastAPI** dan **Docker** (1 port terbuka: `8000`).
 
 ---
 
@@ -8,35 +8,33 @@ Proyek **Proyek Sains Data (PSD)** untuk mengklasifikasikan kondisi kerapian rua
 
 ```text
 classification citra/
-├── Dockerfile                                # Build image Python + train model + jalankan Uvicorn
+├── Dockerfile                                # Build image Python + PyTorch CPU + YOLOv8 + Uvicorn
 ├── docker-compose.yml                        # Orkestrasi container pada port 8000:8000
 ├── requirements.txt                          # Dependensi Python
 ├── README.md
-├── klasifikasi_gambar_berantakan_rapi.ipynb  # Notebook eksperimen & EDA lengkap
+├── klasifikasi_gambar_berantakan_rapi.ipynb  # Notebook eksperimen awal
 ├── data/
-│   ├── hasil_ekstraksi_fitur_citra.csv       # Dataset 200 citra × 14 fitur + label
-│   ├── fitur_gambar.csv
-│   ├── images/                               # Grafik EDA & evaluasi model
-│   └── models/                               # Artifak model (.pkl) & metadata JSON
+│   └── models/
+│       ├── best_yolov8_cls.pt                # Bobot model YOLOv8n-cls terlatih
+│       └── model_metadata.json               # Metrik evaluasi model
 └── src/
     ├── __init__.py
-    ├── feature_extractor.py                  # Ekstraksi 14 fitur (9 RGB + 5 GLCM Haralick)
-    ├── train.py                              # Pelatihan & benchmark 6 model ML
-    ├── app.py                                # Server FastAPI (UI + REST API pada port 8000)
+    ├── train.py                              # Pelatihan & evaluasi YOLOv8n-cls dari arsip ZIP
+    ├── app.py                                # Server FastAPI (UI + REST API + WebSocket di port 8000)
     └── static/
-        └── index.html                        # Antarmuka web TidyScan
+        ├── index.html                        # Antarmuka web TidyScan (Laptop/Desktop)
+        ├── mobile.html                       # Antarmuka kamera HP (/mobile)
+        └── samples/                          # 4 sampel uji cepat (Rapi & Berantakan)
 ```
 
 ---
 
-## 🔬 Fitur & Model yang Digunakan
+## 🔬 Fitur Utama
 
-1. **9 Momen Warna Kanal RGB** (`mean_r/g/b`, `std_r/g/b`, `skew_r/g/b`)
-2. **5 Fitur Tekstur Spasial GLCM Haralick** pada grayscale 8-bit (`glcm_energy`, `glcm_entropy`, `glcm_contrast`, `glcm_correlation`, `glcm_homogeneity`)
-3. **Model Terbaik pada Web**: **SVM (RBF Kernel)** (`Test Accuracy: 82.50%`, `ROC-AUC: 0.905`).
-4. **Dukungan Kamera Laptop & Kamera HP**:
-   - **Kamera HP Wireless**: Klik tombol **📱 Kamera HP** di web laptop untuk mendapatkan QR Code & link `/mobile`. Foto yang diambil di browser HP otomatis terkirim real-time ke layar laptop melalui WebSocket pada port yang sama (`8000`).
-   - **Kamera Virtual / USB (DroidCam / Iriun)**: Pilih langsung device kamera HP dari dropdown **Device Kamera** pada tombol **🎥 Kamera**.
+- **Model Deep Learning YOLOv8n-cls**: Dilatih pada 200 citra ruangan nyata (100 Rapi, 100 Berantakan, split 80:20, ukuran input `224×224`) dengan koreksi orientasi EXIF otomatis (`ImageOps.exif_transpose`) dan dukungan format `JPG`, `PNG`, `BMP`, `TIFF`, `WEBP`, serta `HEIC`.
+- **Kamera Real-Time (Auto-Scan)**: Mode kamera langsung di browser dengan interval `500 ms` / `1000 ms` / `2000 ms` dan HUD status real-time.
+- **Sinkronisasi Kamera HP → Laptop**: Buka `/mobile` dari browser HP (scan QR atau salin link LAN) — foto dari kamera HP otomatis terklasifikasi dan tampil real-time di layar laptop lewat WebSocket.
+- **Sampel Uji Cepat**: 4 foto sampel bawaan untuk pengujian instan 1 klik.
 
 ---
 
@@ -64,6 +62,7 @@ docker run -p 8000:8000 tidyscan-classifier
 ## 💻 Menjalankan Secara Lokal (Tanpa Docker)
 
 ```bash
+pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
 pip install -r requirements.txt
 python src/train.py
 uvicorn src.app:app --host 0.0.0.0 --port 8000

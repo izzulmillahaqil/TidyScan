@@ -1,4 +1,4 @@
-"""FastAPI backend & static web UI untuk TidyScan (Klasifikasi Kerapian Ruangan)."""
+"""FastAPI backend & static web UI untuk TidyScan menggunakan YOLOv8n-cls."""
 
 import base64
 import importlib.util
@@ -10,30 +10,35 @@ import sys
 import time
 from typing import Optional
 
-import joblib
-import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageOps
 from pydantic import BaseModel
+from ultralytics import YOLO
+
+try:
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+except ImportError:
+    pass
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(CURRENT_DIR)
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from src.feature_extractor import (
-    FEATURE_COLUMNS,
-    extract_14_features,
-    load_and_preprocess_image,
-)
+os.environ.setdefault("YOLO_CONFIG_DIR", os.path.join(ROOT_DIR, "data", "yolo_config"))
+
 from src.train import train_and_save
 
-DATA_CSV = os.path.join(ROOT_DIR, "data", "hasil_ekstraksi_fitur_citra.csv")
 MODELS_DIR = os.path.join(ROOT_DIR, "data", "models")
 STATIC_DIR = os.path.join(CURRENT_DIR, "static")
 SAMPLES_DIR = os.path.join(STATIC_DIR, "samples")
+WEIGHTS_PATH = os.path.join(MODELS_DIR, "best_yolov8_cls.pt")
+METADATA_PATH = os.path.join(MODELS_DIR, "model_metadata.json")
 
 QUICK_SAMPLES = [
     {"id": "rapi_1", "label": "Rapi #1", "expected": "Rapi", "filename": "rapi_1.jpg", "url": "/static/samples/rapi_1.jpg"},
@@ -43,9 +48,9 @@ QUICK_SAMPLES = [
 ]
 
 app = FastAPI(
-    title="TidyScan - Klasifikasi Citra Kerapian Ruangan",
-    description="Klasifikasi citra Rapi vs Berantakan menggunakan model terbaik SVM (RBF Kernel)",
-    version="2.0.0",
+    title="TidyScan - Klasifikasi Citra Kerapian Ruangan (YOLOv8n-cls)",
+    description="Klasifikasi citra Rapi vs Berantakan menggunakan model deep learning YOLOv8n-cls",
+    version="3.0.0",
 )
 
 app.add_middleware(
@@ -58,22 +63,20 @@ app.add_middleware(
 
 
 def _ensure_artifacts():
-    """Memastikan artifak model terbaik dan scaler tersedia sebelum server berjalan."""
-    required = [
-        os.path.join(MODELS_DIR, "best_image_classifier.pkl"),
-        os.path.join(MODELS_DIR, "scaler_image.pkl"),
-        os.path.join(MODELS_DIR, "model_metadata.json"),
-    ]
-    if not all(os.path.exists(p) for p in required):
-        train_and_save(DATA_CSV, MODELS_DIR)
+    """Memastikan bobot YOLOv8n-cls tersedia sebelum server melayani request."""
+    if not (os.path.exists(WEIGHTS_PATH) and os.path.exists(METADATA_PATH)):
+        train_and_save()
 
 
 _ensure_artifacts()
 
-best_model = joblib.load(os.path.join(MODELS_DIR, "best_image_classifier.pkl"))
-scaler = joblib.load(os.path.join(MODELS_DIR, "scaler_image.pkl"))
-with open(os.path.join(MODELS_DIR, "model_metadata.json"), "r", encoding="utf-8") as f:
+yolo_model = YOLO(WEIGHTS_PATH)
+with open(METADATA_PATH, "r", encoding="utf-8") as f:
     model_metadata = json.load(f)
+
+CLASS_NAMES = yolo_model.names
+BERANTAKAN_IDX = next(k for k, v in CLASS_NAMES.items() if v.lower() == "berantakan")
+RAPI_IDX = next(k for k, v in CLASS_NAMES.items() if v.lower() == "rapi")
 
 if os.path.exists(STATIC_DIR):
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -132,8 +135,7 @@ class RoomManager:
 
     async def broadcast_presence(self, room_id: str):
         counts = self.get_counts(room_id)
-        payload = {"type": "presence", **counts}
-        await self._broadcast(room_id, payload)
+        await self._broadcast(room_id, {"type": "presence", **counts})
 
     async def broadcast_result(self, room_id: str, result_payload: dict):
         self.latest_results[room_id] = result_payload
@@ -155,26 +157,12 @@ class RoomManager:
 room_manager = RoomManager()
 
 
-def _predict_best(scaled_vec: np.ndarray) -> tuple[int, str, float]:
-    """Menjalankan prediksi hanya dengan model terbaik."""
-    pred_code = int(best_model.predict(scaled_vec)[0])
-    if hasattr(best_model, "predict_proba"):
-        probs = best_model.predict_proba(scaled_vec)[0]
-        confidence = float(probs[pred_code] * 100.0)
-    elif hasattr(best_model, "decision_function"):
-        score = float(best_model.decision_function(scaled_vec)[0])
-        prob_pos = 1.0 / (1.0 + np.exp(-score))
-        confidence = float((prob_pos if pred_code == 1 else (1.0 - prob_pos)) * 100.0)
-    else:
-        confidence = 100.0
-    label = "Berantakan" if pred_code == 1 else "Rapi"
-    return pred_code, label, round(confidence, 2)
-
-
-def _encode_preview_jpeg(img_pil) -> str:
-    """Membuat preview JPEG ringan agar bisa dikirim cepat ke tampilan laptop."""
+def _encode_preview_jpeg(img_pil: Image.Image) -> str:
+    """Membuat thumbnail preview JPEG ringan untuk dikirim ke layar laptop."""
+    preview = img_pil.copy()
+    preview.thumbnail((640, 640))
     buf = io.BytesIO()
-    img_pil.save(buf, format="JPEG", quality=82)
+    preview.save(buf, format="JPEG", quality=82)
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     return f"data:image/jpeg;base64,{b64}"
 
@@ -185,24 +173,29 @@ def _run_inference(
     source: str = "laptop",
     include_preview: bool = False,
 ) -> dict:
-    """Pipeline ekstraksi 14 fitur + prediksi menggunakan model terbaik (SVM RBF Kernel)."""
+    """Pipeline inferensi YOLOv8n-cls pada citra masukan."""
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="File citra kosong.")
 
     t0 = time.perf_counter()
     try:
-        img_pil = load_and_preprocess_image(raw_bytes)
-        feats = extract_14_features(img_pil)
+        img_pil = Image.open(io.BytesIO(raw_bytes))
+        img_pil = ImageOps.exif_transpose(img_pil).convert("RGB")
     except Exception as exc:
         raise HTTPException(
             status_code=400,
             detail=f"Gagal memproses gambar. Pastikan format JPG/PNG/BMP/TIFF/HEIC valid. ({exc})",
         ) from exc
 
-    feature_vector = np.array([feats[col] for col in FEATURE_COLUMNS], dtype=np.float64).reshape(1, -1)
-    scaled_vector = scaler.transform(feature_vector)
+    pred = yolo_model.predict(img_pil, imgsz=224, verbose=False)[0]
+    probs = pred.probs.data.cpu().numpy()
+    prob_berantakan = float(probs[BERANTAKAN_IDX] * 100.0)
+    prob_rapi = float(probs[RAPI_IDX] * 100.0)
 
-    pred_code, pred_label, confidence = _predict_best(scaled_vector)
+    is_messy = prob_berantakan >= prob_rapi
+    pred_code = 1 if is_messy else 0
+    pred_label = "Berantakan" if is_messy else "Rapi"
+    confidence = prob_berantakan if is_messy else prob_rapi
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
 
     result = {
@@ -210,11 +203,14 @@ def _run_inference(
         "source": source,
         "timestamp": time.time(),
         "latency_ms": latency_ms,
-        "model_used": model_metadata["model_name"],
+        "model_used": model_metadata.get("model_name", "YOLOv8n-cls"),
         "label": pred_label,
         "label_code": pred_code,
-        "confidence": confidence,
-        "features": {k: round(v, 4) for k, v in feats.items()},
+        "confidence": round(confidence, 2),
+        "probabilities": {
+            "rapi": round(prob_rapi, 2),
+            "berantakan": round(prob_berantakan, 2),
+        },
     }
     if include_preview:
         result["preview_data_url"] = _encode_preview_jpeg(img_pil)
@@ -254,22 +250,14 @@ async def health_check():
     return {
         "status": "healthy",
         "service": "TidyScan",
-        "model": model_metadata.get("model_name"),
+        "model": model_metadata.get("model_name", "YOLOv8n-cls"),
     }
 
 
 @app.get("/api/metadata")
 async def get_metadata():
-    """Mengembalikan informasi model terbaik yang aktif."""
-    return JSONResponse(
-        content={
-            "model_name": model_metadata["model_name"],
-            "test_accuracy": model_metadata["test_accuracy"],
-            "roc_auc": model_metadata["roc_auc"],
-            "feature_names": model_metadata["feature_names"],
-            "classes": model_metadata["classes"],
-        }
-    )
+    """Mengembalikan informasi model YOLOv8n-cls yang aktif."""
+    return JSONResponse(content=model_metadata)
 
 
 @app.get("/api/samples")
@@ -330,7 +318,7 @@ async def room_websocket(websocket: WebSocket, room_id: str, role: str = "laptop
 
 @app.post("/api/predict")
 async def predict_image_json(payload: PredictPayload):
-    """Menerima citra base64 JSON, klasifikasi dengan model terbaik, dan broadcast ke room jika ada."""
+    """Menerima citra base64 JSON, klasifikasi dengan YOLOv8n-cls, dan broadcast ke room jika ada."""
     try:
         b64_str = payload.image_base64.split(",", 1)[-1]
         raw_bytes = base64.b64decode(b64_str)
