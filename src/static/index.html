@@ -148,6 +148,35 @@
       background: rgba(148, 163, 184, 0.15); color: #cbd5e1;
     }
     .badge-hp.online { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+    .video-stage {
+      position: relative; display: inline-block; width: 100%; border-radius: 12px; overflow: hidden; background: #020617;
+    }
+    .video-stage video { width: 100%; display: block; border: none; }
+    .hud-overlay {
+      position: absolute; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none;
+    }
+    .hud-pill {
+      padding: 5px 11px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
+      background: rgba(15, 23, 42, 0.84); border: 1px solid rgba(148, 163, 184, 0.35); color: #f8fafc;
+    }
+    .hud-pill.rapi { background: rgba(6, 95, 70, 0.9); border-color: var(--tidy); color: #6ee7b7; }
+    .hud-pill.berantakan { background: rgba(153, 27, 27, 0.9); border-color: var(--messy); color: #fca5a5; }
+    .auto-row {
+      margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
+      font-size: 0.82rem; color: #cbd5e1;
+    }
+    .samples-wrap { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+    .samples-title { font-size: 0.82rem; color: var(--muted); font-weight: 600; margin-bottom: 8px; }
+    .samples-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    @media (max-width: 560px) { .samples-grid { grid-template-columns: repeat(2, 1fr); } }
+    .sample-card {
+      background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 6px;
+      cursor: pointer; transition: border-color 0.2s, transform 0.12s; text-align: center; color: var(--text);
+    }
+    .sample-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .sample-card img { width: 100%; height: 58px; object-fit: cover; border-radius: 6px; display: block; }
+    .sample-card span { display: block; font-size: 0.74rem; font-weight: 600; margin-top: 4px; color: #cbd5e1; }
   </style>
 </head>
 <body>
@@ -188,7 +217,24 @@
             <label for="cameraSelect" style="font-size: 0.82rem; color: var(--muted); white-space: nowrap;">Device Kamera:</label>
             <select id="cameraSelect" style="flex: 1; padding: 7px 10px; font-size: 0.84rem;" onchange="switchCameraDevice()"></select>
           </div>
-          <video id="webcamVideo" autoplay playsinline></video>
+          <div class="video-stage">
+            <video id="webcamVideo" autoplay playsinline muted></video>
+            <div class="hud-overlay">
+              <span id="hudPred" class="hud-pill">LIVE • SIAP</span>
+              <span id="hudLatency" class="hud-pill">-- ms</span>
+            </div>
+          </div>
+          <div class="auto-row">
+            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="checkbox" id="chkAutoScan" onchange="toggleAutoScan()" />
+              <span>🔄 Auto-Scan Real-Time</span>
+            </label>
+            <select id="selInterval" style="padding: 5px 8px; font-size: 0.8rem;" onchange="restartAutoScanIfActive()">
+              <option value="500">500 ms</option>
+              <option value="1000" selected>1000 ms</option>
+              <option value="2000">2000 ms</option>
+            </select>
+          </div>
           <div style="margin-top: 10px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
             <button class="btn btn-primary" style="flex: 0 1 auto;" onclick="captureWebcam()">📸 Ambil Foto &amp; Scan</button>
             <button class="btn btn-secondary" onclick="stopWebcam()">Tutup Kamera</button>
@@ -220,6 +266,11 @@
           <button class="btn btn-secondary" onclick="toggleWebcam()">🎥 Kamera</button>
           <button class="btn btn-mobile" onclick="toggleMobilePanel()">📱 Kamera HP</button>
           <button class="btn btn-primary" id="btnScan" onclick="runPredict()" disabled>⚡ Klasifikasikan</button>
+        </div>
+
+        <div class="samples-wrap" id="samplesWrap" style="display: none;">
+          <div class="samples-title">⚡ Sampel Uji Cepat (Klik untuk deteksi instan dari dataset):</div>
+          <div class="samples-grid" id="samplesGrid"></div>
         </div>
       </div>
 
@@ -254,6 +305,8 @@
     const ROOM_ID = 'default';
     let currentFile = null;
     let webcamStream = null;
+    let autoScanTimer = null;
+    let isAutoScanning = false;
     let ws = null;
     let lastTimestamp = 0;
 
@@ -283,10 +336,11 @@
     }
 
     function renderPredictionResult(data) {
-      if (data.preview_data_url) {
+      if (data.preview_data_url || data.preview_url) {
         document.getElementById('previewWrap').style.display = 'flex';
-        document.getElementById('previewImg').src = data.preview_data_url;
-        document.getElementById('fileNameLabel').innerText = `${data.filename} (${data.source === 'mobile' ? 'Dari Kamera HP' : 'Dari Laptop'})`;
+        document.getElementById('previewImg').src = data.preview_data_url || data.preview_url;
+        const srcLabel = data.source === 'mobile' ? 'Dari Kamera HP' : data.source === 'sample' ? 'Sampel Dataset' : 'Dari Laptop';
+        document.getElementById('fileNameLabel').innerText = `${data.filename} (${srcLabel})`;
       }
 
       const banner = document.getElementById('resultBanner');
@@ -301,7 +355,7 @@
 
       document.getElementById('summaryGrid').style.display = 'grid';
       document.getElementById('valConf').innerText = `${data.confidence.toFixed(1)}%`;
-      document.getElementById('valSource').innerText = data.source === 'mobile' ? '📱 HP' : '💻 Laptop';
+      document.getElementById('valSource').innerText = data.source === 'mobile' ? '📱 HP' : data.source === 'sample' ? '🧪 Sampel' : '💻 Laptop';
       document.getElementById('valEnergy').innerText = data.features.glcm_energy.toFixed(4);
       document.getElementById('valEntropy').innerText = data.features.glcm_entropy.toFixed(3);
 
@@ -358,11 +412,89 @@
     }
 
     function stopWebcam() {
+      stopAutoScan();
       if (webcamStream) {
         webcamStream.getTracks().forEach(t => t.stop());
         webcamStream = null;
       }
       document.getElementById('webcamBox').style.display = 'none';
+    }
+
+    function stopAutoScan() {
+      if (autoScanTimer) {
+        clearInterval(autoScanTimer);
+        autoScanTimer = null;
+      }
+      const chk = document.getElementById('chkAutoScan');
+      if (chk) chk.checked = false;
+      const hud = document.getElementById('hudPred');
+      if (hud) {
+        hud.className = 'hud-pill';
+        hud.innerText = 'LIVE • SIAP';
+      }
+    }
+
+    function toggleAutoScan() {
+      const checked = document.getElementById('chkAutoScan').checked;
+      if (autoScanTimer) { clearInterval(autoScanTimer); autoScanTimer = null; }
+      if (checked && webcamStream) {
+        const ms = parseInt(document.getElementById('selInterval').value, 10) || 1000;
+        runAutoFrame();
+        autoScanTimer = setInterval(runAutoFrame, ms);
+      } else if (!checked) {
+        const hud = document.getElementById('hudPred');
+        hud.className = 'hud-pill';
+        hud.innerText = 'LIVE • SIAP';
+      }
+    }
+
+    function restartAutoScanIfActive() {
+      if (document.getElementById('chkAutoScan').checked) toggleAutoScan();
+    }
+
+    function runAutoFrame() {
+      if (!webcamStream || isAutoScanning) return;
+      const video = document.getElementById('webcamVideo');
+      if (!video.videoWidth) return;
+      isAutoScanning = true;
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+
+      fetch('/api/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: 'live_camera.jpg',
+          image_base64: dataUrl.split(',')[1],
+          source: 'laptop'
+        })
+      })
+      .then(r => r.json().then(d => ({ ok: r.ok, data: d })))
+      .then(({ ok, data }) => {
+        if (!ok) return;
+        const hud = document.getElementById('hudPred');
+        const isMessy = data.label_code === 1;
+        hud.className = 'hud-pill ' + (isMessy ? 'berantakan' : 'rapi');
+        hud.innerText = `LIVE • ${isMessy ? '🚨 BERANTAKAN' : '✨ RAPI'} (${data.confidence.toFixed(1)}%)`;
+        document.getElementById('hudLatency').innerText = `${data.latency_ms ?? '--'} ms`;
+        renderPredictionResult(data);
+      })
+      .catch(() => {})
+      .finally(() => { isAutoScanning = false; });
+    }
+
+    async function runQuickSample(sampleId) {
+      try {
+        const res = await fetch(`/api/predict-sample/${sampleId}`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Gagal memprediksi sampel');
+        renderPredictionResult(data);
+      } catch (err) {
+        alert(err.message);
+      }
     }
 
     function captureWebcam() {
@@ -457,11 +589,26 @@
 
     async function initApp() {
       try {
-        const [metaRes, netRes] = await Promise.all([fetch('/api/metadata'), fetch('/api/network-info')]);
+        const [metaRes, netRes, sampRes] = await Promise.all([
+          fetch('/api/metadata'),
+          fetch('/api/network-info'),
+          fetch('/api/samples')
+        ]);
         const meta = await metaRes.json();
         const net = await netRes.json();
+        const samp = await sampRes.json();
 
         document.getElementById('statusText').innerText = `Aktif • ${meta.model_name} (${meta.test_accuracy}%)`;
+
+        if (samp.samples && samp.samples.length) {
+          document.getElementById('samplesWrap').style.display = 'block';
+          document.getElementById('samplesGrid').innerHTML = samp.samples.map(s => `
+            <button type="button" class="sample-card" onclick="runQuickSample('${s.id}')">
+              <img src="${s.url}" alt="${s.label}" />
+              <span>${s.label}</span>
+            </button>
+          `).join('');
+        }
 
         const hostForPhone = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
           ? net.lan_ip

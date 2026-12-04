@@ -33,6 +33,14 @@ from src.train import train_and_save
 DATA_CSV = os.path.join(ROOT_DIR, "data", "hasil_ekstraksi_fitur_citra.csv")
 MODELS_DIR = os.path.join(ROOT_DIR, "data", "models")
 STATIC_DIR = os.path.join(CURRENT_DIR, "static")
+SAMPLES_DIR = os.path.join(STATIC_DIR, "samples")
+
+QUICK_SAMPLES = [
+    {"id": "rapi_1", "label": "Rapi #1", "expected": "Rapi", "filename": "rapi_1.jpg", "url": "/static/samples/rapi_1.jpg"},
+    {"id": "rapi_2", "label": "Rapi #2", "expected": "Rapi", "filename": "rapi_2.jpg", "url": "/static/samples/rapi_2.jpg"},
+    {"id": "berantakan_1", "label": "Berantakan #1", "expected": "Berantakan", "filename": "berantakan_1.jpg", "url": "/static/samples/berantakan_1.jpg"},
+    {"id": "berantakan_2", "label": "Berantakan #2", "expected": "Berantakan", "filename": "berantakan_2.jpg", "url": "/static/samples/berantakan_2.jpg"},
+]
 
 app = FastAPI(
     title="TidyScan - Klasifikasi Citra Kerapian Ruangan",
@@ -181,6 +189,7 @@ def _run_inference(
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="File citra kosong.")
 
+    t0 = time.perf_counter()
     try:
         img_pil = load_and_preprocess_image(raw_bytes)
         feats = extract_14_features(img_pil)
@@ -194,11 +203,13 @@ def _run_inference(
     scaled_vector = scaler.transform(feature_vector)
 
     pred_code, pred_label, confidence = _predict_best(scaled_vector)
+    latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
 
     result = {
         "filename": filename or "capture.jpg",
         "source": source,
         "timestamp": time.time(),
+        "latency_ms": latency_ms,
         "model_used": model_metadata["model_name"],
         "label": pred_label,
         "label_code": pred_code,
@@ -259,6 +270,29 @@ async def get_metadata():
             "classes": model_metadata["classes"],
         }
     )
+
+
+@app.get("/api/samples")
+async def list_quick_samples():
+    """Mengembalikan daftar sampel uji cepat dari dataset asli."""
+    available = [s for s in QUICK_SAMPLES if os.path.exists(os.path.join(SAMPLES_DIR, s["filename"]))]
+    return {"samples": available}
+
+
+@app.post("/api/predict-sample/{sample_id}")
+async def predict_quick_sample(sample_id: str):
+    """Menjalankan klasifikasi instan pada salah satu sampel dataset."""
+    sample = next((s for s in QUICK_SAMPLES if s["id"] == sample_id), None)
+    if sample is None:
+        raise HTTPException(status_code=404, detail="Sampel uji tidak ditemukan.")
+    sample_path = os.path.join(SAMPLES_DIR, sample["filename"])
+    if not os.path.exists(sample_path):
+        raise HTTPException(status_code=404, detail="Berkas sampel belum tersedia.")
+    with open(sample_path, "rb") as f:
+        raw_bytes = f.read()
+    result = _run_inference(raw_bytes, sample["filename"], source="sample", include_preview=False)
+    result["preview_url"] = sample["url"]
+    return result
 
 
 @app.get("/api/network-info")

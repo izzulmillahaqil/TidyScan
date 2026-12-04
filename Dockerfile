@@ -27,5 +27,5 @@ RUN python src/train.py
 # Expose single port for combined Web UI + API
 EXPOSE 8000
 
-# Run FastAPI application via uvicorn
-CMD ["sh", "-c", "uvicorn src.app:app --host 0.0.0.0 --port ${PORT}"]
+# Run FastAPI application via uvicorn (siap di belakang HTTPS reverse proxy)
+CMD ["sh", "-c", "uvicorn src.app:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]

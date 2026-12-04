@@ -3,7 +3,7 @@
 import io
 import numpy as np
 import scipy.stats as stats
-from PIL import Image
+from PIL import Image, ImageOps
 
 try:
     from pillow_heif import register_heif_opener
@@ -100,8 +100,9 @@ def _compute_glcm_numpy(gray_ubyte: np.ndarray) -> dict[str, float]:
 
 
 def load_and_preprocess_image(image_bytes: bytes) -> Image.Image:
-    """Membaca bytes citra, konversi ke RGB, dan resize seragam 256x256."""
+    """Membaca bytes citra, perbaiki orientasi EXIF, konversi RGB, dan resize 256x256."""
     img = Image.open(io.BytesIO(image_bytes))
+    img = ImageOps.exif_transpose(img)
     img = img.convert("RGB")
     return img.resize(IMG_SIZE)
 
