@@ -7,16 +7,17 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel
-from ultralytics import YOLO
 
 try:
     from pillow_heif import register_heif_opener
@@ -32,6 +33,7 @@ if ROOT_DIR not in sys.path:
 
 os.environ.setdefault("YOLO_CONFIG_DIR", os.path.join(ROOT_DIR, "data", "yolo_config"))
 
+from ultralytics import YOLO
 from src.train import train_and_save
 
 MODELS_DIR = os.path.join(ROOT_DIR, "data", "models")
@@ -77,6 +79,13 @@ with open(METADATA_PATH, "r", encoding="utf-8") as f:
 CLASS_NAMES = yolo_model.names
 BERANTAKAN_IDX = next(k for k, v in CLASS_NAMES.items() if v.lower() == "berantakan")
 RAPI_IDX = next(k for k, v in CLASS_NAMES.items() if v.lower() == "rapi")
+_infer_lock = threading.Lock()
+
+# Warmup ringan agar frame kamera real-time pertama tidak terkena cold-start latency
+try:
+    yolo_model.predict(Image.new("RGB", (224, 224)), imgsz=224, verbose=False)
+except Exception:
+    pass
 
 if os.path.exists(STATIC_DIR):
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -187,7 +196,8 @@ def _run_inference(
             detail=f"Gagal memproses gambar. Pastikan format JPG/PNG/BMP/TIFF/HEIC valid. ({exc})",
         ) from exc
 
-    pred = yolo_model.predict(img_pil, imgsz=224, verbose=False)[0]
+    with _infer_lock:
+        pred = yolo_model.predict(img_pil, imgsz=224, verbose=False)[0]
     probs = pred.probs.data.cpu().numpy()
     prob_berantakan = float(probs[BERANTAKAN_IDX] * 100.0)
     prob_rapi = float(probs[RAPI_IDX] * 100.0)
@@ -217,6 +227,34 @@ def _run_inference(
     return result
 
 
+async def _infer_async(
+    raw_bytes: bytes,
+    filename: Optional[str],
+    source: str = "laptop",
+    include_preview: bool = False,
+) -> dict:
+    """Menjalankan inferensi CPU di threadpool agar event loop & WebSocket tetap responsif."""
+    return await run_in_threadpool(
+        _run_inference,
+        raw_bytes,
+        filename,
+        source,
+        include_preview,
+    )
+
+
+def _parse_bool_flag(value: Optional[str], default: bool) -> bool:
+    """Mengonversi string form flag ('true'/'false') menjadi boolean."""
+    if value is None:
+        return default
+    norm = str(value).strip().lower()
+    if norm in ("1", "true", "yes", "on"):
+        return True
+    if norm in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
 class PredictPayload(BaseModel):
     """Payload JSON base64 untuk klasifikasi citra."""
 
@@ -224,6 +262,7 @@ class PredictPayload(BaseModel):
     image_base64: str
     room_id: Optional[str] = None
     source: str = "laptop"
+    include_preview: Optional[bool] = None
 
 
 @app.get("/")
@@ -278,7 +317,7 @@ async def predict_quick_sample(sample_id: str):
         raise HTTPException(status_code=404, detail="Berkas sampel belum tersedia.")
     with open(sample_path, "rb") as f:
         raw_bytes = f.read()
-    result = _run_inference(raw_bytes, sample["filename"], source="sample", include_preview=False)
+    result = await _infer_async(raw_bytes, sample["filename"], source="sample", include_preview=False)
     result["preview_url"] = sample["url"]
     return result
 
@@ -317,23 +356,52 @@ async def room_websocket(websocket: WebSocket, room_id: str, role: str = "laptop
 
 
 @app.post("/api/predict")
-async def predict_image_json(payload: PredictPayload):
-    """Menerima citra base64 JSON, klasifikasi dengan YOLOv8n-cls, dan broadcast ke room jika ada."""
-    try:
-        b64_str = payload.image_base64.split(",", 1)[-1]
-        raw_bytes = base64.b64decode(b64_str)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail="Data base64 citra tidak valid.") from exc
+async def predict_image(request: Request):
+    """Menerima citra baik sebagai multipart/form-data (binary JPEG live cam) maupun JSON base64."""
+    content_type = request.headers.get("content-type", "").lower()
 
-    is_mobile = payload.source == "mobile" or bool(payload.room_id)
-    result = _run_inference(
+    if "multipart/form-data" in content_type:
+        if importlib.util.find_spec("multipart") is None:
+            raise HTTPException(status_code=500, detail="python-multipart belum terpasang di server.")
+        form = await request.form()
+        uploaded = form.get("file")
+        if uploaded is None or not hasattr(uploaded, "read"):
+            raise HTTPException(status_code=400, detail="Field 'file' multipart wajib diisi.")
+
+        raw_bytes = await uploaded.read()
+        filename = getattr(uploaded, "filename", None) or "frame.jpg"
+        room_id_raw = form.get("room_id")
+        room_id = str(room_id_raw).strip() if room_id_raw else None
+        source = str(form.get("source") or "laptop")
+        default_preview = source == "mobile" or bool(room_id)
+        include_preview = _parse_bool_flag(form.get("include_preview"), default_preview)
+    else:
+        try:
+            body = await request.json()
+            payload = PredictPayload(**body)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Payload JSON tidak valid: {exc}") from exc
+
+        try:
+            b64_str = payload.image_base64.split(",", 1)[-1]
+            raw_bytes = base64.b64decode(b64_str)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Data base64 citra tidak valid.") from exc
+
+        filename = payload.filename
+        room_id = payload.room_id
+        source = payload.source
+        default_preview = source == "mobile" or bool(room_id)
+        include_preview = payload.include_preview if payload.include_preview is not None else default_preview
+
+    result = await _infer_async(
         raw_bytes,
-        payload.filename,
-        source=payload.source,
-        include_preview=is_mobile,
+        filename,
+        source=source,
+        include_preview=include_preview,
     )
-    if payload.room_id:
-        await room_manager.broadcast_result(payload.room_id, result)
+    if room_id:
+        await room_manager.broadcast_result(room_id, result)
     return result
 
 
@@ -344,15 +412,17 @@ if importlib.util.find_spec("multipart") is not None:
         file: UploadFile = File(...),
         room_id: Optional[str] = Form(None),
         source: str = Form("laptop"),
+        include_preview: Optional[bool] = Form(None),
     ):
         """Endpoint multipart upload (aktif jika python-multipart terpasang)."""
         raw_bytes = await file.read()
-        is_mobile = source == "mobile" or bool(room_id)
-        result = _run_inference(
+        default_preview = source == "mobile" or bool(room_id)
+        use_preview = include_preview if include_preview is not None else default_preview
+        result = await _infer_async(
             raw_bytes,
             file.filename,
             source=source,
-            include_preview=is_mobile,
+            include_preview=use_preview,
         )
         if room_id:
             await room_manager.broadcast_result(room_id, result)

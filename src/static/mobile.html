@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="id">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -16,59 +17,268 @@
       --messy: #ef4444;
       --accent: #38bdf8;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
     body {
       font-family: 'Inter', system-ui, sans-serif;
-      background: var(--bg); color: var(--text);
-      padding: 18px 14px 40px; min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      padding: 18px 14px 40px;
+      min-height: 100vh;
     }
-    .wrap { max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+
+    .wrap {
+      max-width: 480px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
     .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
     }
-    h1 { font-size: 1.25rem; font-weight: 800; }
+
+    h1 {
+      font-size: 1.25rem;
+      font-weight: 800;
+    }
+
     .status {
-      margin-top: 8px; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
-      border-radius: 999px; font-size: 0.8rem; font-weight: 600;
-      background: rgba(16,185,129,0.16); color: #6ee7b7;
+      margin-top: 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: rgba(16, 185, 129, 0.16);
+      color: #6ee7b7;
     }
+
     .btn {
-      width: 100%; padding: 15px 16px; border-radius: 12px; border: none;
-      font-family: inherit; font-size: 1rem; font-weight: 700; cursor: pointer;
-      display: flex; align-items: center; justify-content: center; gap: 10px;
+      width: 100%;
+      padding: 15px 16px;
+      border-radius: 12px;
+      border: none;
+      font-family: inherit;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
     }
-    .btn-cam { background: linear-gradient(135deg, #0284c7, #6366f1); color: #fff; }
-    .btn-gal { background: #334155; color: #f8fafc; margin-top: 10px; font-size: 0.92rem; padding: 12px; }
+
+    .btn-cam {
+      background: linear-gradient(135deg, #0284c7, #6366f1);
+      color: #fff;
+    }
+
+    .btn-live {
+      background: linear-gradient(135deg, #059669, #0284c7);
+      color: #fff;
+    }
+
+    .btn-danger {
+      background: #dc2626;
+      color: #fff;
+    }
+
+    .btn-gal {
+      background: #334155;
+      color: #f8fafc;
+      margin-top: 10px;
+      font-size: 0.92rem;
+      padding: 12px;
+    }
+
+    .btn-sm {
+      padding: 10px 12px;
+      font-size: 0.85rem;
+      flex: 1;
+    }
+
+    .live-stage {
+      position: relative;
+      width: 100%;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #020617;
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+      display: none;
+    }
+
+    .live-stage video {
+      width: 100%;
+      max-height: 320px;
+      object-fit: cover;
+      display: block;
+    }
+
+    .live-stage video.mirrored {
+      transform: scaleX(-1);
+    }
+
+    .hud-row {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      right: 8px;
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      pointer-events: none;
+    }
+
+    .hud-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: #f8fafc;
+    }
+
+    .hud-pill.rapi {
+      background: rgba(6, 95, 70, 0.92);
+      border-color: var(--tidy);
+      color: #6ee7b7;
+    }
+
+    .hud-pill.berantakan {
+      background: rgba(153, 27, 27, 0.92);
+      border-color: var(--messy);
+      color: #fca5a5;
+    }
+
+    .live-controls {
+      display: none;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      align-items: center;
+    }
+
+    .live-select {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+
+    .warn-box {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.8rem;
+      line-height: 1.45;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #fde68a;
+      display: none;
+    }
+
     #preview {
-      width: 100%; max-height: 260px; object-fit: contain; border-radius: 12px;
-      margin-top: 12px; display: none; background: #020617; border: 1px solid var(--border);
+      width: 100%;
+      max-height: 260px;
+      object-fit: contain;
+      border-radius: 12px;
+      margin-top: 12px;
+      display: none;
+      background: #020617;
+      border: 1px solid var(--border);
     }
+
     .result {
-      text-align: center; padding: 20px 14px; border-radius: 14px; border: 2px solid var(--border);
-      background: #0f172a; display: none;
+      text-align: center;
+      padding: 20px 14px;
+      border-radius: 14px;
+      border: 2px solid var(--border);
+      background: #0f172a;
+      display: none;
     }
-    .result.rapi { border-color: var(--tidy); background: rgba(16,185,129,0.15); }
-    .result.berantakan { border-color: var(--messy); background: rgba(239,68,68,0.18); }
-    .res-title { font-size: 1.7rem; font-weight: 800; }
-    .res-sub { font-size: 0.9rem; color: #cbd5e1; margin-top: 4px; }
+
+    .result.rapi {
+      border-color: var(--tidy);
+      background: rgba(16, 185, 129, 0.15);
+    }
+
+    .result.berantakan {
+      border-color: var(--messy);
+      background: rgba(239, 68, 68, 0.18);
+    }
+
+    .res-title {
+      font-size: 1.7rem;
+      font-weight: 800;
+    }
+
+    .res-sub {
+      font-size: 0.9rem;
+      color: #cbd5e1;
+      margin-top: 4px;
+    }
   </style>
 </head>
+
 <body>
   <div class="wrap">
     <div class="card">
-      <h1>📱 TidyScan — Kamera HP</h1>
-      <div class="status" id="connStatus">⏳ Menghubungkan ke Laptop...</div>
+      <h1>TidyScan — Kamera HP</h1>
+      <div class="status" id="connStatus">Menghubungkan ke Laptop...</div>
     </div>
 
     <div class="card">
+      <div id="liveStage" class="live-stage">
+        <video id="liveVideo" autoplay playsinline muted></video>
+        <div class="hud-row">
+          <span id="liveHudPred" class="hud-pill">LIVE • SIAP</span>
+          <span id="liveHudLatency" class="hud-pill">-- ms</span>
+        </div>
+      </div>
+
+      <button id="btnLiveCam" class="btn btn-live" onclick="toggleLiveCamera()">
+        Mulai Kamera Live (Real-Time)
+      </button>
+
+      <div id="liveControls" class="live-controls">
+        <button id="btnSwitchCam" class="btn btn-gal btn-sm" style="margin-top:0;" onclick="switchFacingMode()">Ganti
+          Kamera</button>
+        <button id="btnPauseLive" class="btn btn-gal btn-sm" style="margin-top:0;" onclick="togglePauseLive()">Jeda</button>
+        <select id="liveInterval" class="live-select" onchange="rescheduleLiveIfActive()">
+          <option value="500">500 ms</option>
+          <option value="1000" selected>1000 ms</option>
+          <option value="2000">2000 ms</option>
+        </select>
+      </div>
+
+      <div id="httpsWarn" class="warn-box"></div>
+
       <input type="file" id="camInput" accept="image/*" capture="environment" hidden />
       <input type="file" id="galInput" accept="image/*" hidden />
 
-      <button class="btn btn-cam" onclick="document.getElementById('camInput').click()">
-        📸 Buka Kamera HP &amp; Deteksi
+      <button class="btn btn-cam" style="margin-top: 10px;" onclick="document.getElementById('camInput').click()">
+        Ambil 1 Foto &amp; Deteksi
       </button>
       <button class="btn btn-gal" onclick="document.getElementById('galInput').click()">
-        🖼️ Pilih Gambar dari Galeri HP
+        Pilih Gambar dari Galeri HP
       </button>
 
       <img id="preview" alt="Preview foto HP" />
@@ -78,7 +288,7 @@
     <div id="resultBox" class="result">
       <div class="res-title" id="resTitle">-</div>
       <div class="res-sub" id="resSub">-</div>
-      <div style="margin-top: 8px; font-size: 0.82rem; color: #6ee7b7;">✅ Hasil otomatis dikirim ke layar Laptop</div>
+      <div style="margin-top: 8px; font-size: 0.82rem; color: #6ee7b7;">Hasil otomatis dikirim ke layar Laptop</div>
     </div>
   </div>
 
@@ -86,28 +296,216 @@
     const params = new URLSearchParams(location.search);
     const ROOM_ID = params.get('room') || 'default';
     let ws = null;
+    let liveStream = null;
+    let liveActive = false;
+    let livePaused = false;
+    let liveInFlight = false;
+    let liveTimer = null;
+    let currentFacing = 'environment';
 
     function connectWS() {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       ws = new WebSocket(`${proto}://${location.host}/ws/room/${ROOM_ID}?role=mobile`);
       ws.onopen = () => {
-        document.getElementById('connStatus').innerText = '🟢 Terhubung ke Laptop';
+        document.getElementById('connStatus').innerText = 'Terhubung ke Laptop';
       };
       ws.onclose = () => {
-        document.getElementById('connStatus').innerText = '🟡 Menghubungkan ulang...';
+        document.getElementById('connStatus').innerText = 'Menghubungkan ulang...';
         setTimeout(connectWS, 2500);
       };
     }
 
+    function renderMobileResult(data) {
+      const box = document.getElementById('resultBox');
+      const isMessy = data.label_code === 1;
+      box.style.display = 'block';
+      box.className = 'result ' + (isMessy ? 'berantakan' : 'rapi');
+      document.getElementById('resTitle').innerText = isMessy ? 'BERANTAKAN' : 'RAPI';
+      document.getElementById('resSub').innerText = `Model: ${data.model_used} • Confidence: ${data.confidence.toFixed(2)}%`;
+
+      if (liveActive) {
+        const hud = document.getElementById('liveHudPred');
+        hud.className = 'hud-pill ' + (isMessy ? 'berantakan' : 'rapi');
+        hud.innerText = `LIVE • ${isMessy ? 'BERANTAKAN' : 'RAPI'} (${data.confidence.toFixed(1)}%)`;
+        document.getElementById('liveHudLatency').innerText = `${data.latency_ms ?? '--'} ms`;
+      }
+    }
+
+    async function sendBlobToPredict(blob, filename) {
+      const form = new FormData();
+      form.append('file', blob, filename);
+      form.append('room_id', ROOM_ID);
+      form.append('source', 'mobile');
+      form.append('include_preview', 'true');
+
+      const res = await fetch('/api/predict', { method: 'POST', body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Gagal memprediksi');
+      return data;
+    }
+
+    function showHttpsHint(detailText) {
+      const warn = document.getElementById('httpsWarn');
+      warn.style.display = 'block';
+      warn.innerText = detailText;
+    }
+
+    async function toggleLiveCamera() {
+      if (liveActive) {
+        stopLiveCamera();
+        return;
+      }
+      await startLiveCamera();
+    }
+
+    async function startLiveCamera() {
+      document.getElementById('httpsWarn').style.display = 'none';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showHttpsHint(
+          'Browser HP memblokir Kamera Live pada koneksi HTTP biasa. Buka halaman ini lewat HTTPS (misalnya tunnel/Cloudflare/ngrok), atau gunakan tombol "Ambil 1 Foto & Deteksi" di bawah.'
+        );
+        return;
+      }
+
+      try {
+        if (liveStream) liveStream.getTracks().forEach(t => t.stop());
+        liveStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: currentFacing }, width: { ideal: 768 } },
+          audio: false
+        });
+        const video = document.getElementById('liveVideo');
+        video.srcObject = liveStream;
+        video.classList.toggle('mirrored', currentFacing === 'user');
+        await video.play().catch(() => { });
+
+        liveActive = true;
+        livePaused = false;
+        document.getElementById('liveStage').style.display = 'block';
+        document.getElementById('liveControls').style.display = 'flex';
+        document.getElementById('preview').style.display = 'none';
+        document.getElementById('sendMsg').innerText = 'Kamera Live aktif — hasil otomatis dikirim ke Laptop';
+
+        const btn = document.getElementById('btnLiveCam');
+        btn.className = 'btn btn-danger';
+        btn.innerText = 'Hentikan Kamera Live';
+
+        const btnPause = document.getElementById('btnPauseLive');
+        btnPause.innerText = 'Jeda';
+
+        runLiveFrame();
+      } catch (err) {
+        showHttpsHint('Tidak bisa membuka kamera live: ' + err.message);
+      }
+    }
+
+    function stopLiveCamera() {
+      liveActive = false;
+      livePaused = false;
+      if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
+      if (liveStream) {
+        liveStream.getTracks().forEach(t => t.stop());
+        liveStream = null;
+      }
+      document.getElementById('liveStage').style.display = 'none';
+      document.getElementById('liveControls').style.display = 'none';
+      const btn = document.getElementById('btnLiveCam');
+      btn.className = 'btn btn-live';
+      btn.innerText = 'Mulai Kamera Live (Real-Time)';
+      document.getElementById('sendMsg').innerText = '';
+    }
+
+    async function switchFacingMode() {
+      currentFacing = currentFacing === 'environment' ? 'user' : 'environment';
+      if (liveActive) await startLiveCamera();
+    }
+
+    function togglePauseLive() {
+      if (!liveActive) return;
+      livePaused = !livePaused;
+      const btn = document.getElementById('btnPauseLive');
+      if (livePaused) {
+        if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
+        btn.innerText = 'Lanjut';
+        document.getElementById('liveHudPred').className = 'hud-pill';
+        document.getElementById('liveHudPred').innerText = 'LIVE • DIJEDA';
+      } else {
+        btn.innerText = 'Jeda';
+        runLiveFrame();
+      }
+    }
+
+    function rescheduleLiveIfActive() {
+      if (liveActive && !livePaused) {
+        if (liveTimer) clearTimeout(liveTimer);
+        scheduleNextLiveFrame();
+      }
+    }
+
+    function scheduleNextLiveFrame() {
+      if (!liveActive || livePaused) return;
+      const ms = parseInt(document.getElementById('liveInterval').value, 10) || 1000;
+      liveTimer = setTimeout(runLiveFrame, ms);
+    }
+
+    function captureLiveBlob(video) {
+      return new Promise(resolve => {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        if (!vw || !vh || video.readyState < 2) {
+          resolve(null);
+          return;
+        }
+        const maxDim = 512;
+        let w = vw, h = vh;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
+          else { w = Math.round(w * maxDim / h); h = maxDim; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (currentFacing === 'user') {
+          ctx.translate(w, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(video, 0, 0, w, h);
+        canvas.toBlob(blob => resolve(blob), 'image/jpeg', 0.75);
+      });
+    }
+
+    async function runLiveFrame() {
+      if (!liveActive || livePaused || liveInFlight) return;
+      const video = document.getElementById('liveVideo');
+      liveInFlight = true;
+      try {
+        const blob = await captureLiveBlob(video);
+        if (blob && liveActive) {
+          const data = await sendBlobToPredict(blob, 'hp_live.jpg');
+          if (liveActive) renderMobileResult(data);
+        }
+      } catch (err) {
+        if (liveActive) {
+          document.getElementById('sendMsg').innerText = 'Gagal kirim frame: ' + err.message;
+        }
+      } finally {
+        liveInFlight = false;
+        scheduleNextLiveFrame();
+      }
+    }
+
     function compressAndSend(file) {
       if (!file) return;
+      if (liveActive) stopLiveCamera();
       const msgEl = document.getElementById('sendMsg');
-      msgEl.innerText = '⏳ Mengirim & menganalisis foto...';
+      msgEl.innerText = 'Mengirim & menganalisis foto...';
 
       const reader = new FileReader();
+      reader.onerror = () => { msgEl.innerText = 'Gagal membaca file gambar.'; };
       reader.onload = ev => {
         const img = new Image();
-        img.onload = async () => {
+        img.onerror = () => { msgEl.innerText = 'Format gambar tidak bisa diproses browser HP.'; };
+        img.onload = () => {
           const maxDim = 768;
           let w = img.width, h = img.height;
           if (w > maxDim || h > maxDim) {
@@ -117,36 +515,21 @@
           const canvas = document.createElement('canvas');
           canvas.width = w; canvas.height = h;
           canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
 
           const prev = document.getElementById('preview');
-          prev.src = dataUrl;
+          prev.src = canvas.toDataURL('image/jpeg', 0.88);
           prev.style.display = 'block';
 
-          try {
-            const res = await fetch('/api/predict', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                filename: file.name || 'hp_camera.jpg',
-                image_base64: dataUrl.split(',')[1],
-                room_id: ROOM_ID,
-                source: 'mobile'
-              })
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || 'Gagal memprediksi');
-
-            const box = document.getElementById('resultBox');
-            const isMessy = data.label_code === 1;
-            box.style.display = 'block';
-            box.className = 'result ' + (isMessy ? 'berantakan' : 'rapi');
-            document.getElementById('resTitle').innerText = isMessy ? '🚨 BERANTAKAN' : '✨ RAPI';
-            document.getElementById('resSub').innerText = `Model: ${data.model_used} • Confidence: ${data.confidence.toFixed(2)}%`;
-            msgEl.innerText = '✅ Selesai! Layar laptop telah diperbarui.';
-          } catch (err) {
-            msgEl.innerText = '❌ Error: ' + err.message;
-          }
+          canvas.toBlob(async blob => {
+            try {
+              if (!blob) throw new Error('Gagal mengompresi gambar.');
+              const data = await sendBlobToPredict(blob, file.name || 'hp_camera.jpg');
+              renderMobileResult(data);
+              msgEl.innerText = 'Selesai! Layar laptop telah diperbarui.';
+            } catch (err) {
+              msgEl.innerText = 'Error: ' + err.message;
+            }
+          }, 'image/jpeg', 0.88);
         };
         img.src = ev.target.result;
       };
@@ -159,4 +542,5 @@
     connectWS();
   </script>
 </body>
+
 </html>

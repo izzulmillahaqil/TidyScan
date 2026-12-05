@@ -154,6 +154,7 @@
       position: relative; display: inline-block; width: 100%; border-radius: 12px; overflow: hidden; background: #020617;
     }
     .video-stage video { width: 100%; display: block; border: none; }
+    .video-stage video.mirrored { transform: scaleX(-1); }
     .hud-overlay {
       position: absolute; top: 10px; left: 10px; right: 10px;
       display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none;
@@ -185,7 +186,7 @@
   <div class="container">
     <header>
       <div class="brand">
-        <div class="logo">🧹</div>
+        <div class="logo" style="font-size: 1rem; font-weight: 800; color: #fff;">TS</div>
         <div>
           <h1>TidyScan — Klasifikasi Kerapian Ruangan</h1>
           <div class="subtitle">Deteksi Kerapian Ruangan (Rapi vs Berantakan) berbasis YOLOv8n-cls</div>
@@ -202,7 +203,6 @@
       <div class="card">
         <h2>1. Unggah / Ambil Citra Ruangan</h2>
         <div class="dropzone" id="dropzone" onclick="document.getElementById('fileInput').click()">
-          <div style="font-size: 2rem; margin-bottom: 6px;">🖼️</div>
           <div style="font-weight: 600;">Klik atau seret gambar ke sini</div>
           <div style="font-size: 0.82rem; color: var(--muted); margin-top: 4px;">Mendukung JPG, PNG, BMP, TIFF, WEBP, HEIC (input model 224&times;224 px)</div>
           <input type="file" id="fileInput" accept="image/*,.heic" hidden />
@@ -229,16 +229,20 @@
           <div class="auto-row">
             <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
               <input type="checkbox" id="chkAutoScan" onchange="toggleAutoScan()" />
-              <span>🔄 Auto-Scan Real-Time</span>
+              <span>Auto-Scan Real-Time</span>
             </label>
             <select id="selInterval" style="padding: 5px 8px; font-size: 0.8rem;" onchange="restartAutoScanIfActive()">
               <option value="500">500 ms</option>
               <option value="1000" selected>1000 ms</option>
               <option value="2000">2000 ms</option>
             </select>
+            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="checkbox" id="chkFlipCam" checked onchange="applyCameraMirror()" />
+              <span>Flip Horizontal</span>
+            </label>
           </div>
           <div style="margin-top: 10px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
-            <button class="btn btn-primary" style="flex: 0 1 auto;" onclick="captureWebcam()">📸 Ambil Foto &amp; Scan</button>
+            <button class="btn btn-primary" style="flex: 0 1 auto;" onclick="captureWebcam()">Ambil Foto &amp; Scan</button>
             <button class="btn btn-secondary" onclick="stopWebcam()">Tutup Kamera</button>
           </div>
         </div>
@@ -246,7 +250,7 @@
         <!-- PANEL KAMERA HP WIRELESS -->
         <div id="mobilePanel" class="panel-box">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <strong style="font-size: 0.92rem;">📱 Hubungkan Kamera HP (Wi-Fi / Hotspot)</strong>
+            <strong style="font-size: 0.92rem;">Hubungkan Kamera HP (Wi-Fi / Hotspot)</strong>
             <span id="hpPresence" class="badge-hp">Menunggu HP...</span>
           </div>
           <div class="mobile-flex">
@@ -265,13 +269,13 @@
         </div>
 
         <div class="controls-row">
-          <button class="btn btn-secondary" onclick="toggleWebcam()">🎥 Kamera</button>
-          <button class="btn btn-mobile" onclick="toggleMobilePanel()">📱 Kamera HP</button>
-          <button class="btn btn-primary" id="btnScan" onclick="runPredict()" disabled>⚡ Klasifikasikan</button>
+          <button class="btn btn-secondary" onclick="toggleWebcam()">Kamera</button>
+          <button class="btn btn-mobile" onclick="toggleMobilePanel()">Kamera HP</button>
+          <button class="btn btn-primary" id="btnScan" onclick="runPredict()" disabled>Klasifikasikan</button>
         </div>
 
         <div class="samples-wrap" id="samplesWrap" style="display: none;">
-          <div class="samples-title">⚡ Sampel Uji Cepat (Klik untuk deteksi instan dari dataset):</div>
+          <div class="samples-title">Sampel Uji Cepat (Klik untuk deteksi instan dari dataset):</div>
           <div class="samples-grid" id="samplesGrid"></div>
         </div>
       </div>
@@ -280,7 +284,7 @@
       <div class="card">
         <h2>2. Hasil Klasifikasi (YOLOv8n-cls)</h2>
         <div id="resultBanner" class="result-banner">
-          <div class="result-label" id="resLabel">⏳ MENUNGGU CITRA</div>
+          <div class="result-label" id="resLabel">MENUNGGU CITRA</div>
           <div class="result-sub" id="resSub">Unggah gambar atau ambil foto dari kamera laptop/HP untuk memulai</div>
           <div class="conf-bar-bg"><div id="confFill" class="conf-bar-fill"></div></div>
         </div>
@@ -293,11 +297,11 @@
 
         <div id="probCard" class="prob-card">
           <div class="prob-row">
-            <div class="prob-head"><span>✨ Rapi</span><span id="txtProbRapi">0%</span></div>
+            <div class="prob-head"><span>Rapi</span><span id="txtProbRapi">0%</span></div>
             <div class="prob-track"><div id="barProbRapi" class="prob-fill" style="width: 0%; background: var(--tidy);"></div></div>
           </div>
           <div class="prob-row">
-            <div class="prob-head"><span>🚨 Berantakan</span><span id="txtProbMessy">0%</span></div>
+            <div class="prob-head"><span>Berantakan</span><span id="txtProbMessy">0%</span></div>
             <div class="prob-track"><div id="barProbMessy" class="prob-fill" style="width: 0%; background: var(--messy);"></div></div>
           </div>
         </div>
@@ -350,7 +354,7 @@
       const banner = document.getElementById('resultBanner');
       const isMessy = data.label_code === 1;
       banner.className = 'result-banner ' + (isMessy ? 'berantakan' : 'rapi');
-      document.getElementById('resLabel').innerText = isMessy ? '🚨 BERANTAKAN' : '✨ RAPI';
+      document.getElementById('resLabel').innerText = isMessy ? 'BERANTAKAN' : 'RAPI';
       document.getElementById('resSub').innerText = `Model: ${data.model_used} • Confidence: ${data.confidence.toFixed(2)}%`;
 
       const fill = document.getElementById('confFill');
@@ -359,7 +363,7 @@
 
       document.getElementById('summaryGrid').style.display = 'grid';
       document.getElementById('valConf').innerText = `${data.confidence.toFixed(1)}%`;
-      document.getElementById('valSource').innerText = data.source === 'mobile' ? '📱 HP' : data.source === 'sample' ? '🧪 Sampel' : '💻 Laptop';
+      document.getElementById('valSource').innerText = data.source === 'mobile' ? 'HP' : data.source === 'sample' ? 'Sampel' : 'Laptop';
       document.getElementById('valLatency').innerText = `${data.latency_ms ?? '--'} ms`;
 
       if (data.probabilities) {
@@ -390,6 +394,28 @@
       const constraints = deviceId ? { video: { deviceId: { exact: deviceId } } } : { video: true };
       webcamStream = await navigator.mediaDevices.getUserMedia(constraints);
       document.getElementById('webcamVideo').srcObject = webcamStream;
+      applyCameraMirror();
+    }
+
+    function applyCameraMirror() {
+      const video = document.getElementById('webcamVideo');
+      const flip = document.getElementById('chkFlipCam')?.checked;
+      if (video) video.classList.toggle('mirrored', Boolean(flip));
+    }
+
+    function drawVideoToCanvas(video, fallbackW = 0, fallbackH = 0) {
+      const w = video.videoWidth || fallbackW;
+      const h = video.videoHeight || fallbackH;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (document.getElementById('chkFlipCam')?.checked) {
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(video, 0, 0, w, h);
+      return canvas;
     }
 
     async function populateCameraDevices() {
@@ -448,10 +474,7 @@
       const video = document.getElementById('webcamVideo');
       if (!video.videoWidth) return;
       isAutoScanning = true;
-      const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      const canvas = drawVideoToCanvas(video);
       const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
 
       fetch('/api/predict', {
@@ -469,7 +492,7 @@
         const hud = document.getElementById('hudPred');
         const isMessy = data.label_code === 1;
         hud.className = 'hud-pill ' + (isMessy ? 'berantakan' : 'rapi');
-        hud.innerText = `LIVE • ${isMessy ? '🚨 BERANTAKAN' : '✨ RAPI'} (${data.confidence.toFixed(1)}%)`;
+        hud.innerText = `LIVE • ${isMessy ? 'BERANTAKAN' : 'RAPI'} (${data.confidence.toFixed(1)}%)`;
         document.getElementById('hudLatency').innerText = `${data.latency_ms ?? '--'} ms`;
         renderPredictionResult(data);
       })
@@ -479,10 +502,7 @@
 
     function captureWebcam() {
       const video = document.getElementById('webcamVideo');
-      const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 480;
-      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      const canvas = drawVideoToCanvas(video, 640, 480);
       canvas.toBlob(blob => {
         const file = new File([blob], 'webcam_capture.jpg', { type: 'image/jpeg' });
         handleSelectedFile(file);
@@ -527,7 +547,7 @@
       if (!currentFile) return;
       const btn = document.getElementById('btnScan');
       btn.disabled = true;
-      btn.innerText = '⏳ Memproses...';
+      btn.innerText = 'Memproses...';
 
       const reader = new FileReader();
       reader.onload = async () => {
@@ -549,7 +569,7 @@
           alert(err.message);
         } finally {
           btn.disabled = false;
-          btn.innerText = '⚡ Klasifikasikan';
+          btn.innerText = 'Klasifikasikan';
         }
       };
       reader.readAsDataURL(currentFile);
@@ -564,7 +584,7 @@
           const badge = document.getElementById('hpPresence');
           if (msg.mobiles > 0) {
             badge.className = 'badge-hp online';
-            badge.innerText = `🟢 ${msg.mobiles} HP Terhubung`;
+            badge.innerText = `${msg.mobiles} HP Terhubung`;
           } else {
             badge.className = 'badge-hp';
             badge.innerText = 'Menunggu HP...';
