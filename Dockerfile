@@ -31,3 +31,4 @@ EXPOSE 8089
 
 # Run FastAPI application via uvicorn (proxy-ready for HTTPS deployment)
 CMD ["sh", "-c", "uvicorn src.app:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
+    
