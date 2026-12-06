@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM python:3.10-slim
+FROM python:3.11-slim
 
 # Non-interactive Python & YOLO config path
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -18,7 +18,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install CPU-only PyTorch first to keep image lightweight, then project dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch torchvision \
+RUN python -m pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple torch==2.14.1 torchvision==0.29.2 \
     && pip install --no-cache-dir -r requirements.txt
 
 # Copy source code, pre-trained YOLOv8n-cls weights, and static UI
