@@ -27,7 +27,7 @@ COPY src/ ./src/
 COPY data/models/ ./data/models/
 
 # Expose single port for combined Web UI + API + WebSocket
-EXPOSE 8000
+EXPOSE 8089
 
 # Run FastAPI application via uvicorn (proxy-ready for HTTPS deployment)
 CMD ["sh", "-c", "uvicorn src.app:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
