@@ -268,9 +268,51 @@
           </div>
         </div>
 
+        <!-- PANEL ESP32-CAM -->
+        <div id="esp32Panel" class="panel-box">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <strong style="font-size: 0.92rem;">ESP32-CAM (Wi-Fi ShoeSense-CAM / Kelas)</strong>
+            <span id="esp32StatusBadge" class="badge-hp">Belum dicek</span>
+          </div>
+          <div class="link-pill" style="margin-top: 0;">
+            <input id="esp32UrlInput" class="txt-input" type="text" value="http://192.168.4.1" placeholder="http://192.168.4.1" />
+            <button class="btn btn-secondary" style="padding: 8px 12px; font-size: 0.82rem;" id="btnEspDiscover" onclick="discoverEsp32()">Cari Otomatis</button>
+          </div>
+          <div style="margin-top: 10px; background: #020617; border: 1px solid var(--border); border-radius: 12px; min-height: 170px; display: flex; align-items: center; justify-content: center; overflow: hidden;">
+            <img id="esp32PreviewImg" alt="Pratinjau ESP32-CAM" style="display: none; width: 100%; max-height: 240px; object-fit: contain;" />
+            <div id="esp32Placeholder" style="padding: 20px; text-align: center; font-size: 0.84rem; color: var(--muted);">
+              Frame ESP32-CAM (640&times;480) — menunggu foto dari perangkat...
+            </div>
+          </div>
+          <div class="auto-row" style="justify-content: space-between; margin-top: 10px;">
+            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="checkbox" id="chkEspAutoLed" checked />
+              <span>Auto-LED (ON jika Berantakan)</span>
+            </label>
+            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="checkbox" id="chkEspAutoScan" onchange="toggleEsp32Auto()" />
+              <span>Auto-Scan</span>
+              <select id="selEspInterval" style="padding: 4px 6px; font-size: 0.78rem;" onchange="restartEspAutoIfActive()">
+                <option value="1000">1s</option>
+                <option value="2000" selected>2s</option>
+                <option value="3000">3s</option>
+              </select>
+            </label>
+          </div>
+          <div style="margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="btn btn-primary" style="flex: 1;" id="btnEspCapture" onclick="captureEsp32()">Ambil Foto &amp; Prediksi dari ESP32</button>
+            <button class="btn btn-secondary" style="padding: 8px 12px; font-size: 0.8rem;" onclick="controlEsp32Led('on')">LED ON</button>
+            <button class="btn btn-secondary" style="padding: 8px 12px; font-size: 0.8rem;" onclick="controlEsp32Led('off')">OFF</button>
+          </div>
+          <div id="esp32Msg" style="margin-top: 8px; font-size: 0.78rem; color: var(--muted);">
+            Konek ke Wi-Fi <code>ShoeSense-CAM</code> (pass: <code>shoesense</code>) atau klik Cari Otomatis jika di Wi-Fi kelas.
+          </div>
+        </div>
+
         <div class="controls-row">
           <button class="btn btn-secondary" onclick="toggleWebcam()">Kamera</button>
           <button class="btn btn-mobile" onclick="toggleMobilePanel()">Kamera HP</button>
+          <button class="btn btn-mobile" onclick="toggleEsp32Panel()">ESP32-CAM</button>
           <button class="btn btn-primary" id="btnScan" onclick="runPredict()" disabled>Klasifikasikan</button>
         </div>
 
@@ -315,6 +357,8 @@
     let webcamStream = null;
     let autoScanTimer = null;
     let isAutoScanning = false;
+    let espAutoTimer = null;
+    let isEspCapturing = false;
     let ws = null;
     let lastTimestamp = 0;
 
@@ -347,7 +391,7 @@
       if (data.preview_data_url || data.preview_url) {
         document.getElementById('previewWrap').style.display = 'flex';
         document.getElementById('previewImg').src = data.preview_data_url || data.preview_url;
-        const srcLabel = data.source === 'mobile' ? 'Dari Kamera HP' : data.source === 'sample' ? 'Sampel Dataset' : 'Dari Laptop';
+        const srcLabel = data.source === 'mobile' ? 'Dari Kamera HP' : data.source === 'esp32' ? 'Dari ESP32-CAM' : data.source === 'sample' ? 'Sampel Dataset' : 'Dari Laptop';
         document.getElementById('fileNameLabel').innerText = `${data.filename} (${srcLabel})`;
       }
 
@@ -363,7 +407,7 @@
 
       document.getElementById('summaryGrid').style.display = 'grid';
       document.getElementById('valConf').innerText = `${data.confidence.toFixed(1)}%`;
-      document.getElementById('valSource').innerText = data.source === 'mobile' ? 'HP' : data.source === 'sample' ? 'Sampel' : 'Laptop';
+      document.getElementById('valSource').innerText = data.source === 'mobile' ? 'HP' : data.source === 'esp32' ? 'ESP32-CAM' : data.source === 'sample' ? 'Sampel' : 'Laptop';
       document.getElementById('valLatency').innerText = `${data.latency_ms ?? '--'} ms`;
 
       if (data.probabilities) {
@@ -377,9 +421,24 @@
       }
     }
 
+    function closeOtherInputPanels(except) {
+      if (except !== 'webcam') stopWebcam();
+      if (except !== 'mobile') document.getElementById('mobilePanel').style.display = 'none';
+      if (except !== 'esp32') {
+        if (espAutoTimer) {
+          clearInterval(espAutoTimer);
+          espAutoTimer = null;
+          const chk = document.getElementById('chkEspAutoScan');
+          if (chk) chk.checked = false;
+        }
+        document.getElementById('esp32Panel').style.display = 'none';
+      }
+    }
+
     async function toggleWebcam() {
       const box = document.getElementById('webcamBox');
       if (webcamStream) { stopWebcam(); return; }
+      closeOtherInputPanels('webcam');
       try {
         await startCameraStream();
         await populateCameraDevices();
@@ -524,7 +583,122 @@
 
     function toggleMobilePanel() {
       const panel = document.getElementById('mobilePanel');
-      panel.style.display = panel.style.display === 'block' ? 'none' : 'block';
+      const willOpen = panel.style.display !== 'block';
+      if (willOpen) closeOtherInputPanels('mobile');
+      panel.style.display = willOpen ? 'block' : 'none';
+    }
+
+    function toggleEsp32Panel() {
+      const panel = document.getElementById('esp32Panel');
+      const willOpen = panel.style.display !== 'block';
+      if (willOpen) closeOtherInputPanels('esp32');
+      panel.style.display = willOpen ? 'block' : 'none';
+    }
+
+    async function discoverEsp32() {
+      const btn = document.getElementById('btnEspDiscover');
+      const badge = document.getElementById('esp32StatusBadge');
+      const msg = document.getElementById('esp32Msg');
+      btn.disabled = true;
+      btn.innerText = 'Mencari...';
+      badge.className = 'badge-hp';
+      badge.innerText = 'Scanning...';
+      try {
+        const res = await fetch('/api/esp32/discover');
+        const data = await res.json();
+        if (data.found && data.devices.length) {
+          const dev = data.devices[0];
+          document.getElementById('esp32UrlInput').value = dev.url;
+          badge.className = 'badge-hp online';
+          badge.innerText = `Terhubung (${dev.device_id || 'ESP32'})`;
+          msg.innerText = `ESP32 ditemukan di ${dev.url} (via ${dev.via}).`;
+        } else {
+          badge.className = 'badge-hp';
+          badge.innerText = 'Tidak ditemukan';
+          msg.innerText = 'ESP32 belum terdeteksi. Pastikan laptop konek ke Wi-Fi ShoeSense-CAM atau jaringan kelas yang sama.';
+        }
+      } catch (err) {
+        badge.innerText = 'Gagal scan';
+        msg.innerText = err.message;
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'Cari Otomatis';
+      }
+    }
+
+    async function captureEsp32() {
+      if (isEspCapturing) return;
+      isEspCapturing = true;
+      const btn = document.getElementById('btnEspCapture');
+      const badge = document.getElementById('esp32StatusBadge');
+      const msg = document.getElementById('esp32Msg');
+      const espUrl = document.getElementById('esp32UrlInput').value.trim() || 'http://192.168.4.1';
+      const autoLed = document.getElementById('chkEspAutoLed').checked;
+
+      btn.disabled = true;
+      btn.innerText = 'Mengambil foto...';
+      try {
+        const res = await fetch('/api/esp32/capture', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ esp32_url: espUrl, auto_led: autoLed })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Gagal mengambil foto ESP32');
+        badge.className = 'badge-hp online';
+        badge.innerText = `Terhubung • ${data.latency_ms} ms`;
+        msg.innerText = `Prediksi: ${data.label} (${data.confidence.toFixed(1)}%) • LED: ${data.led_state}`;
+        if (data.preview_data_url) {
+          document.getElementById('esp32PreviewImg').src = data.preview_data_url;
+          document.getElementById('esp32PreviewImg').style.display = 'block';
+          document.getElementById('esp32Placeholder').style.display = 'none';
+        }
+        renderPredictionResult(data);
+      } catch (err) {
+        badge.className = 'badge-hp';
+        badge.innerText = 'Terputus';
+        msg.innerText = err.message;
+        if (espAutoTimer) {
+          clearInterval(espAutoTimer);
+          espAutoTimer = null;
+          document.getElementById('chkEspAutoScan').checked = false;
+        }
+      } finally {
+        isEspCapturing = false;
+        btn.disabled = false;
+        btn.innerText = 'Ambil Foto & Prediksi dari ESP32';
+      }
+    }
+
+    function toggleEsp32Auto() {
+      const checked = document.getElementById('chkEspAutoScan').checked;
+      if (espAutoTimer) { clearInterval(espAutoTimer); espAutoTimer = null; }
+      if (checked) {
+        const ms = parseInt(document.getElementById('selEspInterval').value, 10) || 2000;
+        captureEsp32();
+        espAutoTimer = setInterval(captureEsp32, ms);
+      }
+    }
+
+    function restartEspAutoIfActive() {
+      if (document.getElementById('chkEspAutoScan').checked) toggleEsp32Auto();
+    }
+
+    async function controlEsp32Led(state) {
+      const espUrl = document.getElementById('esp32UrlInput').value.trim() || 'http://192.168.4.1';
+      const msg = document.getElementById('esp32Msg');
+      try {
+        const res = await fetch('/api/esp32/led', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ esp32_url: espUrl, state })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Gagal kontrol LED');
+        msg.innerText = `LED ESP32 diatur ke: ${data.led_state.toUpperCase()}`;
+      } catch (err) {
+        msg.innerText = err.message;
+      }
     }
 
     function renderQrCode(url) {

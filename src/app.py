@@ -9,6 +9,8 @@ import socket
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
@@ -176,6 +178,20 @@ def _encode_preview_jpeg(img_pil: Image.Image) -> str:
     return f"data:image/jpeg;base64,{b64}"
 
 
+def _open_rgb_image(raw_bytes: bytes) -> Image.Image:
+    """Membuka bytes gambar, perbaiki orientasi EXIF, dan konversi ke RGB."""
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="File citra kosong.")
+    try:
+        img_pil = Image.open(io.BytesIO(raw_bytes))
+        return ImageOps.exif_transpose(img_pil).convert("RGB")
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Gagal memproses gambar. Pastikan format JPG/PNG/BMP/TIFF/HEIC valid. ({exc})",
+        ) from exc
+
+
 def _run_inference(
     raw_bytes: bytes,
     filename: Optional[str],
@@ -183,18 +199,8 @@ def _run_inference(
     include_preview: bool = False,
 ) -> dict:
     """Pipeline inferensi YOLOv8n-cls pada citra masukan."""
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="File citra kosong.")
-
     t0 = time.perf_counter()
-    try:
-        img_pil = Image.open(io.BytesIO(raw_bytes))
-        img_pil = ImageOps.exif_transpose(img_pil).convert("RGB")
-    except Exception as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Gagal memproses gambar. Pastikan format JPG/PNG/BMP/TIFF/HEIC valid. ({exc})",
-        ) from exc
+    img_pil = _open_rgb_image(raw_bytes)
 
     with _infer_lock:
         pred = yolo_model.predict(img_pil, imgsz=224, verbose=False)[0]
@@ -265,6 +271,91 @@ class PredictPayload(BaseModel):
     include_preview: Optional[bool] = None
 
 
+class Esp32Request(BaseModel):
+    """Payload untuk komunikasi backend ke perangkat ESP32-CAM."""
+
+    esp32_url: str = "http://192.168.4.1"
+    auto_led: bool = True
+    state: Optional[str] = None
+
+
+def _normalize_esp32_url(raw_url: str) -> str:
+    """Memastikan URL ESP32 memiliki skema http:// dan tanpa slash di akhir."""
+    cleaned = (raw_url or "http://192.168.4.1").strip().rstrip("/")
+    if not cleaned:
+        return "http://192.168.4.1"
+    if not cleaned.startswith(("http://", "https://")):
+        cleaned = f"http://{cleaned}"
+    return cleaned
+
+
+def _http_get_bytes(url: str, timeout: float = 5.0) -> bytes:
+    """Mengambil bytes dari endpoint HTTP ESP32-CAM lewat backend Python."""
+    req = urllib.request.Request(url, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def _probe_esp32_status(base_url: str, timeout: float = 1.5) -> Optional[dict]:
+    """Memeriksa endpoint /status pada ESP32-CAM dan mengembalikan info perangkat."""
+    try:
+        raw = _http_get_bytes(f"{base_url}/status", timeout=timeout)
+        info = json.loads(raw.decode("utf-8"))
+        ip_val = info.get("ip")
+        resolved_url = f"http://{ip_val}" if ip_val else base_url
+        return {"url": resolved_url, "probe_url": base_url, **info}
+    except Exception:
+        return None
+
+
+def _discover_esp32_devices() -> list[dict]:
+    """Mencari ESP32-CAM via UDP Broadcast port 4210 serta cek default IP & mDNS."""
+    discovered: dict[str, dict] = {}
+
+    # 1. UDP Broadcast discovery (port 4210, pesan SHOESENSE_DISCOVER)
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.settimeout(1.0)
+            sock.sendto(b"SHOESENSE_DISCOVER", ("255.255.255.255", 4210))
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline:
+                try:
+                    data, addr = sock.recvfrom(2048)
+                    text = data.decode("utf-8", errors="ignore").strip()
+                    info = json.loads(text) if text.startswith("{") else {}
+                    ip_val = info.get("ip") or addr[0]
+                    url = f"http://{ip_val}"
+                    discovered[url] = {"url": url, "via": "udp_broadcast", **info}
+                except socket.timeout:
+                    break
+                except Exception:
+                    continue
+    except Exception:
+        pass
+
+    # 2. Fallback cek langsung default AP & mDNS hostname
+    for candidate in ("http://192.168.4.1", "http://shoesense-cam.local"):
+        if candidate in discovered:
+            continue
+        status = _probe_esp32_status(candidate, timeout=1.2)
+        if status:
+            url = status["url"]
+            discovered[url] = {"via": "http_probe", **status}
+
+    return list(discovered.values())
+
+
+def _set_esp32_led(base_url: str, state: str) -> str:
+    """Mengirim perintah /led?state=on|off ke ESP32-CAM tanpa menggagalkan inferensi."""
+    norm_state = "on" if str(state).lower() == "on" else "off"
+    try:
+        _http_get_bytes(f"{base_url}/led?state={norm_state}", timeout=2.0)
+        return norm_state
+    except Exception:
+        return "error"
+
+
 @app.get("/")
 async def serve_index():
     """Menyajikan halaman utama TidyScan untuk Laptop/Desktop."""
@@ -329,6 +420,70 @@ async def get_network_info():
         "lan_ip": _detect_lan_ip(),
         "port": int(os.environ.get("PORT", 8000)),
     }
+
+
+@app.get("/api/esp32/discover")
+async def esp32_discover():
+    """Mencari perangkat ESP32-CAM secara otomatis (UDP port 4210 + probe 192.168.4.1 & mDNS)."""
+    devices = await run_in_threadpool(_discover_esp32_devices)
+    return {
+        "found": len(devices) > 0,
+        "devices": devices,
+        "recommended_url": devices[0]["url"] if devices else "http://192.168.4.1",
+    }
+
+
+@app.post("/api/esp32/status")
+async def esp32_status(payload: Esp32Request):
+    """Mengecek status kamera ESP32-CAM pada URL yang diberikan."""
+    base_url = _normalize_esp32_url(payload.esp32_url)
+    info = await run_in_threadpool(_probe_esp32_status, base_url, 2.5)
+    if not info:
+        raise HTTPException(
+            status_code=502,
+            detail=f"ESP32-CAM tidak merespons di {base_url}. Pastikan laptop terhubung ke Wi-Fi ShoeSense-CAM atau jaringan kelas yang sama.",
+        )
+    return info
+
+
+@app.post("/api/esp32/capture")
+async def esp32_capture_and_predict(payload: Esp32Request):
+    """Mengambil foto JPEG dari ESP32-CAM via backend (bebas CORS), prediksi YOLOv8n-cls, lalu kontrol LED."""
+    base_url = _normalize_esp32_url(payload.esp32_url)
+    try:
+        raw_bytes = await run_in_threadpool(_http_get_bytes, f"{base_url}/capture", 6.0)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Gagal mengambil foto dari {base_url}/capture ({exc})",
+        ) from exc
+
+    result = await _infer_async(
+        raw_bytes,
+        "esp32_cam.jpg",
+        source="esp32",
+        include_preview=True,
+    )
+
+    if payload.auto_led:
+        target_state = "on" if result["label_code"] == 1 else "off"
+        led_result = await run_in_threadpool(_set_esp32_led, base_url, target_state)
+        result["led_state"] = led_result
+    else:
+        result["led_state"] = "skipped"
+
+    return result
+
+
+@app.post("/api/esp32/led")
+async def esp32_control_led(payload: Esp32Request):
+    """Mengontrol LED indikator merah pada ESP32-CAM secara manual."""
+    base_url = _normalize_esp32_url(payload.esp32_url)
+    target_state = "on" if str(payload.state).lower() == "on" else "off"
+    led_result = await run_in_threadpool(_set_esp32_led, base_url, target_state)
+    if led_result == "error":
+        raise HTTPException(status_code=502, detail=f"Gagal mengirim sinyal LED ke {base_url}")
+    return {"esp32_url": base_url, "led_state": led_result}
 
 
 @app.get("/api/room/{room_id}/latest")
